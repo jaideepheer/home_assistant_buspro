@@ -732,16 +732,20 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
         )
 
     def _registry_devices(self):
+        """Devices owned by this config entry, newest edits first.
+
+        Scoped to ``self._config_entry`` (not every buspro-domain device in
+        the whole registry) so a second gateway's devices never leak into
+        this one's device list or address-in-use check.
+        """
         registry = dr.async_get(self.hass)
         return sorted(
             (
                 device
-                for device in registry.devices
+                for device in dr.async_entries_for_config_entry(
+                    registry, self._config_entry.entry_id
+                )
                 if self._device_address(device) is not None
-                # Any buspro-domain identifier already implies this entry's
-                # ownership check would have passed too (every device this
-                # integration creates carries one); dropped the redundant
-                # (and deprecated) `config_entries` membership check.
                 and any(
                     len(identifier) >= 1 and identifier[0] == DOMAIN
                     for identifier in device.identifiers
