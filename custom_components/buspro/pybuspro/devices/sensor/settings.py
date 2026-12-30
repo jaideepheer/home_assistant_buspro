@@ -66,6 +66,79 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     capture confirms or corrects it. See ``SENSITIVITY_12IN1_BLOCK`` and
     enums.py for the full opcode sourcing.
 
+``relay_1_setup_12in1`` / ``relay_2_setup_12in1`` (0x167E/0x167F, write
+0x1680, 8 bytes)
+    The 12in1 sensor module's own 2 built-in relay/timer-cycle channels
+    (``Sensor_12in1.cs``'s ``MyRelays[2]``/``RelaySetup.Setup``, a 20-byte
+    array in the decompiled source, but only the first 8 bytes are ever
+    actually read from or written to the wire - see below). ONE opcode
+    pair for BOTH channels, not two: the request's payload is ``[channel]``
+    (1 or 2, ``Sensor_12in1.cs:944-947,950``), the response is
+    ``[0xF8, channel_echo, mode, open_delay, protect_time, on_hi, on_lo,
+    off_hi, off_lo]`` (``Array.Copy(myReceiveTmp.myRevBuf, 26,
+    Setup, 0, 8)``, ``Sensor_12in1.cs:959``). Byte layout, from
+    ``frm12in1.cs``'s ``showRelayInfo()`` (lines 827-836) and
+    ``rbRelay1_CheckedChanged``/``numOpen1_ValueChanged``/
+    ``numProtect1``'s setters:
+
+    - byte 0: a channel-number echo, assumed from ``Sensor_12in1.cs``'s own
+      write path discarding whatever this byte read back and always
+      substituting the literal channel number instead
+      (``numArray14[0] = num11;``, ``Sensor_12in1.cs:474``, vs. the read's
+      ``Array.Copy`` above starting at this same byte) - not independently
+      confirmed, no FIELDS entry.
+    - byte 1: mode, ``FLAG`` - 0 = "Normal mode" (``rbRelay1``), 1 =
+      "Cycle mode" (``rbRelay2`` - the decompiled source actually spells
+      it "Clycle mode", a typo, not copied into this module's naming).
+      Modeled with ``True`` meaning cycle mode, a direct ``raw != 0``
+      mapping (no inversion).
+    - byte 2: open delay in tenths of a second, ``TENTHS`` (``Setup[2]/10``
+      and ``Setup[2]%10`` are display-only tens/ones digits of the same
+      raw byte, ``frm12in1.cs:831-832``) - the same encoding
+      ``CONSTANT_LIGHTING_CYCLE`` already uses, range 0..25.5 (``numOpen1``
+      capped at 25 in the UI, ``frm12in1.cs:1301``).
+    - byte 3: protect time in whole seconds, a plain raw byte - NOT
+      ``PERCENT`` (it is not a percentage), see the new ``RAW`` kind below.
+      Only meaningful under 60 (``if (Setup[3] < 60) ...``,
+      ``frm12in1.cs:833``); the entity enforces 0..59.
+    - bytes 4-5 / 6-7: ON-duration / OFF-duration in whole seconds,
+      big-endian 16-bit, ``UINT16`` (``frm12in1.cs:835-836``), clamped to
+      3600 (1 hour) in the UI.
+
+    Live on/off status: ``frm12in1.cs:845,868`` display ``Setup[8]`` (one
+    byte past this 8-byte read), but nothing in ``Sensor_12in1.cs`` ever
+    writes ``Setup[8]`` from the wire - only ``Setup[9]`` is set, from a
+    completely different, *standard* read
+    (``AddBufToSndList(dataPack, 51, ...)``, opcode 51 decimal = 0x0033 =
+    the existing ``OperateCode.ReadStatusOfChannels``,
+    ``Sensor_12in1.cs:966-969``, response indices 0/1 = relay 1/2 status).
+    ``Setup[8]`` therefore looks like dead/stale decompiled-tool UI code,
+    and the *real* live on/off status (and, symmetrically, on/off control)
+    for these 2 relays round-trips through the same generic
+    ``ReadStatusOfChannels``/``SingleChannelControl`` (0x0031-0x0034)
+    mechanism every other channel-controlled device in this codebase
+    already uses (``pybuspro/devices/switch.py``'s ``Switch`` class) -
+    decompiled-source evidence only, not live-verified, but if true it
+    means on/off control needs no new opcode at all and is a HA YAML
+    ``switch`` configuration matter (``channel_number`` 1/2 at this
+    device's address), not a change to this file. Deliberately NOT
+    implemented here either way - see this module's own task history.
+
+    Channel disambiguation on READ is inferred, not confirmed: both
+    channels share the exact same read_response opcode, so
+    ``_telegram_received_cb`` below picks between them by matching the
+    reply's byte-0 echo against each block's own request channel number -
+    the same echo-based correlation ``dimmer/settings.py``'s
+    ``_BLOCK_BY_TYPE`` already relies on for its own shared-opcode blocks.
+    If a live capture ever shows byte 0 is not actually a channel echo,
+    this would misattribute one channel's data to the other's entities.
+
+    NONE of this (opcodes, the 8-byte length, or the byte-0-is-a-channel-
+    echo inference) has been live-verified against real hardware - every
+    other 12in1 block in this file needed a live-capture correction after
+    looking exactly this plausible from the decompiled source alone, so
+    treat this block with at least that much suspicion.
+
 The other blocks round-trip unchanged, so a write
 echoes the block that was read with only the edited byte changed.
 
@@ -121,8 +194,13 @@ from ...helpers.enums import OperateCode, SuccessOrFailure
 
 _LOGGER = logging.getLogger(__name__)
 
+# ``read_payload`` defaults to empty: every block before the relay setup
+# ones below is read with no payload at all. The relay setup blocks are
+# the first to need a non-empty, per-block-fixed read request (the
+# channel number) - see RELAY_1_SETUP_12IN1_BLOCK's comment.
 _Block = namedtuple(
-    "_Block", "read read_response write write_response length"
+    "_Block", "read read_response write write_response length read_payload",
+    defaults=[()],
 )
 
 PIR_BLOCK = "pir"
@@ -133,6 +211,8 @@ CONSTANT_LIGHTING_BLOCK = "constant_lighting"
 COMPENSATION_12IN1_BLOCK = "compensation_12in1"
 ENABLE_12IN1_BLOCK = "enable_12in1"
 SENSITIVITY_12IN1_BLOCK = "sensitivity_12in1"
+RELAY_1_SETUP_12IN1_BLOCK = "relay_1_setup_12in1"
+RELAY_2_SETUP_12IN1_BLOCK = "relay_2_setup_12in1"
 
 BLOCKS = {
     PIR_BLOCK: _Block(
@@ -233,6 +313,31 @@ BLOCKS = {
         None,
         2,
     ),
+    # write_response=None: same reasoning as the other 12in1 blocks above -
+    # opcode 0x1681 is never checked anywhere in the decompiled source.
+    # length=8 and the byte layout are decompiled-source-only, NOT live-
+    # verified - see the module docstring's relay setup entry for the
+    # full citation and the byte-0-channel-echo caveat in particular.
+    # read_payload=(1,)/(2,): both channels share this exact opcode pair,
+    # distinguished only by this leading channel-number request byte
+    # (Sensor_12in1.cs:944-947,950) - see _telegram_received_cb below for
+    # how the reply is routed back to the right one of these two blocks.
+    RELAY_1_SETUP_12IN1_BLOCK: _Block(
+        OperateCode.ReadSensor12in1RelaySetup,
+        OperateCode.ReadSensor12in1RelaySetupResponse,
+        OperateCode.WriteSensor12in1RelaySetup,
+        None,
+        8,
+        (1,),
+    ),
+    RELAY_2_SETUP_12IN1_BLOCK: _Block(
+        OperateCode.ReadSensor12in1RelaySetup,
+        OperateCode.ReadSensor12in1RelaySetupResponse,
+        OperateCode.WriteSensor12in1RelaySetup,
+        None,
+        8,
+        (2,),
+    ),
 }
 
 # Bytes 6..11 and 13 of the PIR block exactly as the Setup Tool writes them.
@@ -285,6 +390,15 @@ WRITE_PAD_LENGTH = {
     COMPENSATION_12IN1_BLOCK: 4,
 }
 
+# RELAY_1_SETUP_12IN1_BLOCK/RELAY_2_SETUP_12IN1_BLOCK's byte 0: forced to
+# the block's own channel number on every write, the same "ignore
+# whatever the read gave back" treatment PIR_BLOCK's SETUP_TOOL_WRITE_
+# BYTES above gets - Sensor_12in1.cs's write path does the same
+# (`numArray14[0] = num11;`, Sensor_12in1.cs:474, the literal channel
+# number, not whatever Setup[0] held after the read). Reusing each
+# block's own read_payload (the same channel number) rather than a
+# separate table, since the two are the same value by construction.
+
 TEMPERATURE_COMPENSATION = "temperature_compensation"
 ILLUMINANCE_COMPENSATION = "illuminance_compensation"
 # Same capability, but for a 12in1-family device (a different block/opcode -
@@ -317,6 +431,24 @@ UV_SWITCH_1_12IN1 = "uv_switch_1_12in1"
 # unexposed, see catalog/sensor.py's "HDL-MS08M.4C" entry for why.
 PIR_SENSITIVITY_12IN1 = "pir_sensitivity_12in1"
 ULTRASONIC_SENSITIVITY_12IN1 = "ultrasonic_sensitivity_12in1"
+# RELAY_1_SETUP_12IN1_BLOCK / RELAY_2_SETUP_12IN1_BLOCK fields - the 12in1
+# family's own 2 built-in relay/timer-cycle channels (see the module
+# docstring's relay setup entry for the full byte-index citations and the
+# not-live-verified caveat). One constant per capability per channel,
+# same convention as the enable-sensor fields above - FIELDS is one flat
+# table and a field name can only point at one block. No field for byte 0
+# (the channel-number echo) - not independently configurable, see the
+# docstring.
+RELAY_1_MODE = "relay_1_mode_12in1"
+RELAY_1_OPEN_DELAY = "relay_1_open_delay_12in1"
+RELAY_1_PROTECT_TIME = "relay_1_protect_time_12in1"
+RELAY_1_ON_DURATION = "relay_1_on_duration_12in1"
+RELAY_1_OFF_DURATION = "relay_1_off_duration_12in1"
+RELAY_2_MODE = "relay_2_mode_12in1"
+RELAY_2_OPEN_DELAY = "relay_2_open_delay_12in1"
+RELAY_2_PROTECT_TIME = "relay_2_protect_time_12in1"
+RELAY_2_ON_DURATION = "relay_2_on_duration_12in1"
+RELAY_2_OFF_DURATION = "relay_2_off_duration_12in1"
 SENSOR_BROADCAST = "sensor_broadcast"
 TEMPERATURE_SENSOR = "temperature_sensor"
 ILLUMINANCE_SENSOR = "illuminance_sensor"
@@ -335,7 +467,16 @@ CONSTANT_LIGHTING_MIN_BRIGHTNESS = "constant_lighting_min_brightness"
 CONSTANT_LIGHTING_KP = "constant_lighting_kp"
 CONSTANT_LIGHTING_KI = "constant_lighting_ki"
 
-SIGNED, PERCENT, FLAG, UINT16, TENTHS = "signed", "percent", "flag", "uint16", "tenths"
+# RAW: a plain, undecoded byte, same value()/build_write_payload() code
+# path as PERCENT (the "else" branch below) but under an honest name for
+# fields that are not actually a percentage - e.g. RELAY_*_PROTECT_TIME,
+# which is whole seconds. The generic 0..100 clamp still applies; the
+# entity narrows it further (to 0..59), same pattern as
+# PIR_SENSITIVITY_12IN1's own entity-level narrowing of the shared
+# PERCENT kind's 0..100.
+SIGNED, PERCENT, FLAG, UINT16, TENTHS, RAW = (
+    "signed", "percent", "flag", "uint16", "tenths", "raw",
+)
 
 # field -> (block, byte index, kind)
 FIELDS = {
@@ -377,6 +518,18 @@ FIELDS = {
     # number-entity range already does for a shared-PERCENT field above.
     PIR_SENSITIVITY_12IN1: (SENSITIVITY_12IN1_BLOCK, 0, PERCENT),
     ULTRASONIC_SENSITIVITY_12IN1: (SENSITIVITY_12IN1_BLOCK, 1, PERCENT),
+    # Byte layout: see the module docstring's relay setup entry. Byte 0
+    # (the channel-number echo) has no field - see there for why.
+    RELAY_1_MODE: (RELAY_1_SETUP_12IN1_BLOCK, 1, FLAG),
+    RELAY_1_OPEN_DELAY: (RELAY_1_SETUP_12IN1_BLOCK, 2, TENTHS),
+    RELAY_1_PROTECT_TIME: (RELAY_1_SETUP_12IN1_BLOCK, 3, RAW),
+    RELAY_1_ON_DURATION: (RELAY_1_SETUP_12IN1_BLOCK, 4, UINT16),
+    RELAY_1_OFF_DURATION: (RELAY_1_SETUP_12IN1_BLOCK, 6, UINT16),
+    RELAY_2_MODE: (RELAY_2_SETUP_12IN1_BLOCK, 1, FLAG),
+    RELAY_2_OPEN_DELAY: (RELAY_2_SETUP_12IN1_BLOCK, 2, TENTHS),
+    RELAY_2_PROTECT_TIME: (RELAY_2_SETUP_12IN1_BLOCK, 3, RAW),
+    RELAY_2_ON_DURATION: (RELAY_2_SETUP_12IN1_BLOCK, 4, UINT16),
+    RELAY_2_OFF_DURATION: (RELAY_2_SETUP_12IN1_BLOCK, 6, UINT16),
 }
 
 _SUCCESS = SuccessOrFailure.Success.value[0]
@@ -413,7 +566,13 @@ class SensorSettings(SettingsDevice):
         self._write_lock = asyncio.Lock()
         self._write_ack = {}
         self._closed = False
-        self._by_read_response = {b.read_response: name for name, b in BLOCKS.items()}
+        # A list per opcode, not a single name: RELAY_1_SETUP_12IN1_BLOCK
+        # and RELAY_2_SETUP_12IN1_BLOCK share one read_response opcode
+        # (see their own BLOCKS comment) - every other opcode still maps
+        # to exactly one name, so this list is always a singleton for them.
+        self._by_read_response = {}
+        for name, block in BLOCKS.items():
+            self._by_read_response.setdefault(block.read_response, []).append(name)
         # None (COMPENSATION_12IN1_BLOCK - no confirmed ack opcode, see
         # enums.py) is excluded rather than registered as a lookup key.
         self._by_write_response = {
@@ -428,24 +587,48 @@ class SensorSettings(SettingsDevice):
         if tuple(telegram.source_address or ()) != tuple(self._device_address):
             return
         payload = list(telegram.payload or ())
-        name = self._by_read_response.get(telegram.operate_code)
-        if name is not None:
-            length = BLOCKS[name].length
-            if len(payload) < length + 1 or payload[0] != _SUCCESS:
-                return
-            self._blocks[name] = payload[1 : length + 1]
-            self._on_confirmed_update()
+        names = self._by_read_response.get(telegram.operate_code)
+        if names is not None:
+            name = names[0] if len(names) == 1 else self._disambiguate(names, payload)
+            if name is not None:
+                length = BLOCKS[name].length
+                if len(payload) < length + 1 or payload[0] != _SUCCESS:
+                    return
+                self._blocks[name] = payload[1 : length + 1]
+                self._on_confirmed_update()
             return
         name = self._by_write_response.get(telegram.operate_code)
         if name is not None:
             success = bool(payload) and payload[0] == _SUCCESS
             self._resolve_ack(self._write_ack, name, success)
 
+    @staticmethod
+    def _disambiguate(names, payload):
+        """Pick which of ``names`` (several blocks sharing one
+        read_response opcode, e.g. RELAY_1_SETUP_12IN1_BLOCK/
+        RELAY_2_SETUP_12IN1_BLOCK) a reply belongs to, by matching the
+        instance-number byte each one's own ``read_payload`` sent against
+        the reply's first data byte (``payload[1]``, right after the
+        success byte) - the same echo-based correlation
+        ``dimmer/settings.py``'s ``_BLOCK_BY_TYPE`` already relies on for
+        its own shared-opcode blocks. NOT live-confirmed for this opcode -
+        see RELAY_1_SETUP_12IN1_BLOCK's module-docstring entry for the
+        inference this rests on and what happens if it is wrong."""
+        if len(payload) < 2 or payload[0] != _SUCCESS:
+            return None
+        echo = payload[1]
+        return next(
+            (n for n in names if BLOCKS[n].read_payload and BLOCKS[n].read_payload[0] == echo),
+            None,
+        )
+
     async def read(self, block=None):
         """Read one block, or every block missing so far / all when refreshing."""
         names = [block] if block is not None else list(BLOCKS)
         await self._read_spaced(
-            names, lambda name: (BLOCKS[name].read, []), _READ_SPACING_SECONDS
+            names,
+            lambda name: (BLOCKS[name].read, list(BLOCKS[name].read_payload)),
+            _READ_SPACING_SECONDS,
         )
 
     async def _refresh_loop(self):
@@ -490,6 +673,12 @@ class SensorSettings(SettingsDevice):
             for byte_index, byte in SETUP_TOOL_WRITE_BYTES.items():
                 data[byte_index] = byte
             data[FLAG_INDEX] = self._write_flag
+        elif BLOCKS[block].read_payload:
+            # RELAY_1_SETUP_12IN1_BLOCK/RELAY_2_SETUP_12IN1_BLOCK: force
+            # byte 0 to this block's channel number on every write,
+            # regardless of what the read gave back - see
+            # WRITE_PAD_LENGTH's neighbouring comment for the citation.
+            data[0] = BLOCKS[block].read_payload[0]
         if kind == SIGNED:
             data[index] = encode_sign_magnitude(value)
         elif kind == FLAG:
@@ -524,7 +713,12 @@ class SensorSettings(SettingsDevice):
             if BLOCKS[block].write_response is None:
                 await self._send(BLOCKS[block].write, payload)
                 await asyncio.sleep(_NO_ACK_REREAD_DELAY_SECONDS)
-                self._blocks[block][index] = payload[index]
+                # width=2 for UINT16: RELAY_*_ON_DURATION/OFF_DURATION are
+                # the first no-ack fields wide enough to need it - a
+                # single-byte copy here would leave the low byte stale
+                # until the re-read below lands.
+                width = 2 if _kind == UINT16 else 1
+                self._blocks[block][index : index + width] = payload[index : index + width]
                 self._on_optimistic_update()
                 self._spawn(self.read(block))
                 return True
