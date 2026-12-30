@@ -39,3 +39,12 @@ class Generics:
         (operation-codes spec, "Read temperature"/"Floor heating" sections)."""
         magnitude = raw & 0x7F
         return -magnitude if (raw >> 7) else magnitude
+
+    @staticmethod
+    def decode_big_endian_u16(high: int, low: int) -> int:
+        """Combine two bytes into one big-endian unsigned 16-bit value -
+        HDL's standard encoding for any value too wide for a single byte
+        (brightness/lux, voltage, delays, ...). Was duplicated inline as
+        ``(high << 8) | low`` across several decode sites; call this
+        instead of re-deriving it."""
+        return (high << 8) | low

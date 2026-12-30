@@ -38,6 +38,13 @@ _JOINT_READ_FIELDS = (
 _RAW_TEMPERATURE_ZERO_OFFSET = 20
 
 
+def _decode_8in1_temperature(raw: int) -> int:
+    """Shared decode for every 8in1/12in1/sensors-in-one frame's
+    temperature byte - one place for the ``- 20`` offset instead of
+    repeating it at each opcode's handler."""
+    return raw - _RAW_TEMPERATURE_ZERO_OFFSET
+
+
 class Sensor(Device):
     def __init__(self, buspro, device_address, universal_switch_number=None, channel_number=None, device=None,
                  switch_number=None, motion_uv_switch=None, name="", delay_read_current_state_seconds=0):
@@ -99,29 +106,27 @@ class Sensor(Device):
                 return
             success_or_fail = telegram.payload[0]
             if self._is_response_for_client(telegram):
-                # 12in1/8in1 "Read status feedback" (0x1646) encodes
-                # temperature as raw 0-80 -> -20 C-60 C, same -20 offset as
-                # the sensors-in-one frame below.
-                self._current_temperature = telegram.payload[1] - _RAW_TEMPERATURE_ZERO_OFFSET
-            brightness_high = telegram.payload[2]
-            brightness_low = telegram.payload[3]
+                # 12in1/8in1 "Read status feedback" (0x1646), same frame
+                # family/offset as every other branch below.
+                self._current_temperature = _decode_8in1_temperature(telegram.payload[1])
             self._motion_sensor = telegram.payload[4]
             self._sonic = telegram.payload[5]
             self._dry_contact_1_status = telegram.payload[6]
             self._dry_contact_2_status = telegram.payload[7]
             if success_or_fail == SuccessOrFailure.Success.value[0]:
-                self._brightness = (brightness_high << 8) | brightness_low
+                self._brightness = Generics.decode_big_endian_u16(
+                    telegram.payload[2], telegram.payload[3]
+                )
                 self._mark_updated(*_JOINT_READ_FIELDS)
 
         elif telegram.operate_code == OperateCode.ReadSensorsInOneStatusResponse:
             if len(telegram.payload) < 10:
                 return
             if self._is_response_for_client(telegram):
-                # The sensors-in-one frame encodes temperature with a +20
-                # offset (20 == 0 C, allowing negatives). The 0xE3E5 broadcast
-                # sends the actual value, so only this polled frame subtracts
-                # it. Confirmed on HDL-MSP02.4C: raw 49 -> 29 C.
-                self._current_temperature = telegram.payload[1] - _RAW_TEMPERATURE_ZERO_OFFSET
+                # The 0xE3E5 broadcast sends the actual value already, so
+                # only this polled frame needs the offset. Confirmed on
+                # HDL-MSP02.4C: raw 49 -> 29 C.
+                self._current_temperature = _decode_8in1_temperature(telegram.payload[1])
             # 0xFF marks "no humidity sensor" on this frame (e.g. MSP02.4C).
             humidity = telegram.payload[4]
             self._current_humidity = None if humidity == 0xFF else humidity
@@ -129,43 +134,42 @@ class Sensor(Device):
             self._dry_contact_1_status = telegram.payload[8]
             self._dry_contact_2_status = telegram.payload[9]
 
-            brightness_high = telegram.payload[2]
-            brightness_low = telegram.payload[3]
-            self._brightness = (brightness_high << 8) | brightness_low
+            self._brightness = Generics.decode_big_endian_u16(
+                telegram.payload[2], telegram.payload[3]
+            )
 
             self._mark_updated(*_JOINT_READ_FIELDS, HUMIDITY_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusResponse:
-            # Same frame layout as ReadSensorStatusResponse above, minus its
-            # leading success/fail byte - the same device, same encoding,
-            # just sent unsolicited instead of in reply to a poll. Applying
-            # the identical -20 offset here: left unsubtracted since the
-            # fork's first commit, this made every broadcast show 20C high
-            # (e.g. raw 33 -> incorrectly displayed as 33C instead of the
-            # correct 13C), confirmed live against a known-correct room
-            # temperature.
-            self._current_temperature = telegram.payload[0] - _RAW_TEMPERATURE_ZERO_OFFSET
-            brightness_high = telegram.payload[1]
-            brightness_low = telegram.payload[2]
+            # Same frame layout/offset as ReadSensorStatusResponse above,
+            # minus its leading success/fail byte - the same device, same
+            # encoding, just sent unsolicited instead of in reply to a
+            # poll. Left unsubtracted since the fork's first commit, this
+            # made every broadcast show 20C high (e.g. raw 33 ->
+            # incorrectly displayed as 33C instead of the correct 13C),
+            # confirmed live against a known-correct room temperature.
+            self._current_temperature = _decode_8in1_temperature(telegram.payload[0])
             self._motion_sensor = telegram.payload[3]
             self._sonic = telegram.payload[4]
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
-            self._brightness = (brightness_high << 8) | brightness_low
+            self._brightness = Generics.decode_big_endian_u16(
+                telegram.payload[1], telegram.payload[2]
+            )
             self._mark_updated(*_JOINT_READ_FIELDS)
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusAutoResponse:
             # Same fix as BroadcastSensorStatusResponse above - identical
             # frame layout, same missing offset.
-            self._current_temperature = telegram.payload[0] - _RAW_TEMPERATURE_ZERO_OFFSET
+            self._current_temperature = _decode_8in1_temperature(telegram.payload[0])
 
-            brightness_high = telegram.payload[1]
-            brightness_low = telegram.payload[2]
             self._motion_sensor = telegram.payload[3]
             self._sonic = telegram.payload[4]
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
-            self._brightness = (brightness_high << 8) | brightness_low
+            self._brightness = Generics.decode_big_endian_u16(
+                telegram.payload[1], telegram.payload[2]
+            )
             self._mark_updated(*_JOINT_READ_FIELDS)
 
         elif telegram.operate_code == OperateCode.ReadFloorHeatingStatusResponse:
