@@ -337,15 +337,34 @@ class TestBroadcastLuminanceResponse(unittest.TestCase):
 
 
 class TestBroadcastTemperatureResponse(unittest.TestCase):
-    """Opcode 0xE3E5 — temperature-only broadcast."""
+    """Opcode 0xE3E5 — temperature-only broadcast, shared with climate.py's
+    own ambient-sensor handler for the same opcode. Decoded via
+    Generics.decode_broadcast_temperature - confirmed against the Setup
+    Tool's own live telegram decoder (frmTool.cs, case "E3E5") to have a
+    short form (sign-magnitude byte at payload[1]) and a long form
+    (little-endian float32 at payload[2:6], picked when the payload is
+    >= 6 bytes)."""
 
     def _telegram(self, payload):
         return _telegram(OperateCode.BroadcastTemperatureResponse, payload)
 
-    def test_temperature_at_payload_1(self):
+    def test_short_form_positive_temperature(self):
         sensor = _make_sensor()
         sensor._handle_telegram(self._telegram([0, 22]))
         self.assertEqual(sensor.temperature, 22)
+
+    def test_short_form_negative_temperature(self):
+        sensor = _make_sensor()
+        # 0x85 = sign bit set, magnitude 5 -> -5 C
+        sensor._handle_telegram(self._telegram([0, 0x85]))
+        self.assertEqual(sensor.temperature, -5)
+
+    def test_long_form_decodes_float32(self):
+        sensor = _make_sensor()
+        # [channel, redundant rounded byte, float0..3]; 23.0 as
+        # little-endian float32 is [0, 0, 184, 65] (confirmed live capture).
+        sensor._handle_telegram(self._telegram([1, 23, 0, 0, 184, 65]))
+        self.assertEqual(sensor.temperature, 23.0)
 
     def test_temperature_does_not_affect_brightness(self):
         sensor = _make_sensor()

@@ -30,20 +30,6 @@ _JOINT_READ_FIELDS = (
     DRY_CONTACT_2_FIELD,
 )
 
-# The 8in1/12in1/sensors-in-one wire protocol encodes temperature as
-# raw = actual_celsius + 20 (so 0 can represent -20C), the same fixed
-# protocol constant on every opcode that carries this frame layout -
-# not a per-installation calibration value, see
-# feedback-no-hardcoded-calibration.
-_RAW_TEMPERATURE_ZERO_OFFSET = 20
-
-
-def _decode_8in1_temperature(raw: int) -> int:
-    """Shared decode for every 8in1/12in1/sensors-in-one frame's
-    temperature byte - one place for the ``- 20`` offset instead of
-    repeating it at each opcode's handler."""
-    return raw - _RAW_TEMPERATURE_ZERO_OFFSET
-
 
 class Sensor(Device):
     def __init__(self, buspro, device_address, universal_switch_number=None, channel_number=None, device=None,
@@ -108,7 +94,7 @@ class Sensor(Device):
             if self._is_response_for_client(telegram):
                 # 12in1/8in1 "Read status feedback" (0x1646), same frame
                 # family/offset as every other branch below.
-                self._current_temperature = _decode_8in1_temperature(telegram.payload[1])
+                self._current_temperature = Generics.decode_8in1_temperature(telegram.payload[1])
             self._motion_sensor = telegram.payload[4]
             self._sonic = telegram.payload[5]
             self._dry_contact_1_status = telegram.payload[6]
@@ -126,7 +112,7 @@ class Sensor(Device):
                 # The 0xE3E5 broadcast sends the actual value already, so
                 # only this polled frame needs the offset. Confirmed on
                 # HDL-MSP02.4C: raw 49 -> 29 C.
-                self._current_temperature = _decode_8in1_temperature(telegram.payload[1])
+                self._current_temperature = Generics.decode_8in1_temperature(telegram.payload[1])
             # 0xFF marks "no humidity sensor" on this frame (e.g. MSP02.4C).
             humidity = telegram.payload[4]
             self._current_humidity = None if humidity == 0xFF else humidity
@@ -148,7 +134,7 @@ class Sensor(Device):
             # made every broadcast show 20C high (e.g. raw 33 ->
             # incorrectly displayed as 33C instead of the correct 13C),
             # confirmed live against a known-correct room temperature.
-            self._current_temperature = _decode_8in1_temperature(telegram.payload[0])
+            self._current_temperature = Generics.decode_8in1_temperature(telegram.payload[0])
             self._motion_sensor = telegram.payload[3]
             self._sonic = telegram.payload[4]
             self._dry_contact_1_status = telegram.payload[5]
@@ -161,7 +147,7 @@ class Sensor(Device):
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusAutoResponse:
             # Same fix as BroadcastSensorStatusResponse above - identical
             # frame layout, same missing offset.
-            self._current_temperature = _decode_8in1_temperature(telegram.payload[0])
+            self._current_temperature = Generics.decode_8in1_temperature(telegram.payload[0])
 
             self._motion_sensor = telegram.payload[3]
             self._sonic = telegram.payload[4]
@@ -180,7 +166,13 @@ class Sensor(Device):
             self._mark_updated(TEMPERATURE_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
-            self._current_temperature = telegram.payload[1]
+            # 0xE3E5, shared with climate.py's own ambient-sensor handler
+            # for the same opcode - see Generics.decode_broadcast_temperature
+            # for the long-form (float32)/short-form (sign-magnitude byte)
+            # quirk, confirmed against the Setup Tool's own live decoder.
+            self._current_temperature = Generics.decode_broadcast_temperature(
+                telegram.payload
+            )
             self._mark_updated(TEMPERATURE_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastLuminanceResponse:
@@ -219,6 +211,22 @@ class Sensor(Device):
                 return
             # payload = [count, status_1, status_2, ...]; only trust switch
             # numbers the frame actually carries.
+            #
+            # UNRESOLVED (code audit): the official PDF phrases this opcode
+            # as "Status of each switch(n B) ... n: means how many switches"
+            # - the same wording it uses for sibling broadcast opcodes
+            # (0xF12F, 0xF036, 0xE3E4) that do NOT have a leading count
+            # byte, unlike opcodes phrased "X total number(1B); ... of each
+            # X(n B)" (e.g. 0x0034) which do. That phrasing pattern is the
+            # only evidence found either way - no parsing code for this
+            # specific opcode exists in the decompiled Setup Tool source
+            # (checked the sensor forms and the whole receive-dispatch
+            # switch in HDLUDP.cs). If there truly is no leading count byte,
+            # ``payload[0]`` is actually switch 1's own status (not a
+            # count) and every switch below is off by one. Left as-is since
+            # neither source gives decisive, non-guessed confirmation; a
+            # live capture of this broadcast from a device with a known
+            # switch count would settle it.
             available = min(payload[0], len(payload) - 1)
             if (
                 self._universal_switch_number is not None
