@@ -114,6 +114,7 @@ def build_channels(
     names: dict[int | str, str] | None = None,
     existing_channels: dict[int | str, dict] | None = None,
     channel_types: dict[int | str, str] | None = None,
+    extra: dict[int | str, dict] | None = None,
 ) -> list[dict]:
     """Build serializable channel definitions."""
     return build_channel_records(
@@ -124,6 +125,7 @@ def build_channels(
         names,
         existing_channels,
         channel_types,
+        extra,
     )
 
 

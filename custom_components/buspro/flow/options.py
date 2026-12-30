@@ -11,6 +11,8 @@ from homeassistant.helpers import selector
 from ..const import (
     CONF_AC_HVAC_MODES,
     CONF_CHANNEL_COUNT,
+    CONF_CHANNEL_REVERSE,
+    CONF_CHANNEL_TRAVEL_TIME,
     CONF_CLIENT_ADDRESS,
     CONF_CHANNEL_NUMBER,
     CONF_CHANNELS,
@@ -22,8 +24,10 @@ from ..const import (
     DATA_BUSPRO_CONFIG,
     DEFAULT_AC_MAX_TEMP,
     DEFAULT_AC_MIN_TEMP,
+    DEFAULT_CHANNEL_REVERSE,
     DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
     DEVICE_TYPE_AC,
+    DEVICE_TYPE_COVER,
     DEVICE_TYPE_DIMMER,
     DOMAIN,
     CONF_HOST,
@@ -483,6 +487,7 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
             and not spec.capabilities
             and len(channel_keys) >= 3
         )
+        cover_capable = draft[CONF_DEVICE_TYPE] == DEVICE_TYPE_COVER
         errors = {}
         color_groups = None
         if user_input is not None and colour_capable:
@@ -496,6 +501,17 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
             names = {
                 key: user_input[f"channel_{key}"].strip() for key in channel_keys
             }
+            extra = {}
+            if cover_capable:
+                for key in channel_keys:
+                    fields = {}
+                    if user_input.get(f"channel_{key}_reverse"):
+                        fields[CONF_CHANNEL_REVERSE] = True
+                    travel_time = user_input.get(f"channel_{key}_travel_time") or 0
+                    if travel_time > 0:
+                        fields[CONF_CHANNEL_TRAVEL_TIME] = float(travel_time)
+                    if fields:
+                        extra[key] = fields
             draft[CONF_CHANNELS] = build_channels(
                 draft[CONF_ADDRESS],
                 draft[CONF_DEVICE_TYPE],
@@ -504,6 +520,7 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
                 names,
                 existing,
                 spec.channel_types,
+                extra,
             )
             if color_groups:
                 draft[CONF_COLOR_GROUPS] = build_color_groups(
@@ -539,6 +556,23 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
             schema[vol.Optional(f"channel_{key}", default=default)] = (
                 selector.TextSelector()
             )
+            if cover_capable:
+                schema[
+                    vol.Optional(
+                        f"channel_{key}_reverse",
+                        default=bool(current.get(CONF_CHANNEL_REVERSE, DEFAULT_CHANNEL_REVERSE)),
+                    )
+                ] = selector.BooleanSelector()
+                schema[
+                    vol.Optional(
+                        f"channel_{key}_travel_time",
+                        default=float(current.get(CONF_CHANNEL_TRAVEL_TIME, 0) or 0),
+                    )
+                ] = selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=300, step=0.5, mode=selector.NumberSelectorMode.BOX
+                    )
+                )
         if colour_capable:
             current_groups = format_color_groups(draft.get(CONF_COLOR_GROUPS, ()))
             if user_input is not None:

@@ -6,12 +6,17 @@ from ..helpers.enums import OperateCode
 
 
 class Cover(Device):
-    def __init__(self, buspro, device_address, channel_number, name=""):
+    def __init__(self, buspro, device_address, channel_number, name="", reverse: bool = False):
         super().__init__(buspro, device_address, name)
 
         self._buspro = buspro
         self._device_address = device_address
         self._channel = channel_number
+        # Swaps which physical command (1/2) open_cover/close_cover send,
+        # and which of them is_opening/is_closing treats as "open", for a
+        # curtain motor wired so HDL's own open/close sense is backwards
+        # relative to the room. Default False: today's behavior.
+        self._reverse = bool(reverse)
         self._state = 0
         self._closed = False
         self.register_telegram_received_cb(self._telegram_received_cb)
@@ -39,19 +44,21 @@ class Cover(Device):
                 self._call_device_updated()
 
     async def open_cover(self):
-        await self._send_command(self._channel, 1)
+        await self._send_command(self._channel, 2 if self._reverse else 1)
 
     async def close_cover(self):
-        await self._send_command(self._channel, 2)
+        await self._send_command(self._channel, 1 if self._reverse else 2)
 
     async def stop_cover(self):
         await self._send_command(self._channel, 0)
 
     async def open_cover_tilt(self):
-        await self._send_command(self._tilt_channel, 1)
+        # Tilt is driven by the same motor channel pairing, so it follows
+        # the same reversal as the main open/close commands.
+        await self._send_command(self._tilt_channel, 2 if self._reverse else 1)
 
     async def close_cover_tilt(self):
-        await self._send_command(self._tilt_channel, 2)
+        await self._send_command(self._tilt_channel, 1 if self._reverse else 2)
 
     async def stop_cover_tilt(self):
         await self._send_command(self._tilt_channel, 0)
@@ -106,9 +113,9 @@ class Cover(Device):
 
     @property
     def is_opening(self):
-        return self._state == 1
+        return self._state == (2 if self._reverse else 1)
 
     @property
     def is_closing(self):
-        return self._state == 2
+        return self._state == (1 if self._reverse else 2)
 
