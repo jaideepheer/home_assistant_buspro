@@ -30,6 +30,13 @@ _JOINT_READ_FIELDS = (
     DRY_CONTACT_2_FIELD,
 )
 
+# The 8in1/12in1/sensors-in-one wire protocol encodes temperature as
+# raw = actual_celsius + 20 (so 0 can represent -20C), the same fixed
+# protocol constant on every opcode that carries this frame layout -
+# not a per-installation calibration value, see
+# feedback-no-hardcoded-calibration.
+_RAW_TEMPERATURE_ZERO_OFFSET = 20
+
 
 class Sensor(Device):
     def __init__(self, buspro, device_address, universal_switch_number=None, channel_number=None, device=None,
@@ -95,7 +102,7 @@ class Sensor(Device):
                 # 12in1/8in1 "Read status feedback" (0x1646) encodes
                 # temperature as raw 0-80 -> -20 C-60 C, same -20 offset as
                 # the sensors-in-one frame below.
-                self._current_temperature = telegram.payload[1] - 20
+                self._current_temperature = telegram.payload[1] - _RAW_TEMPERATURE_ZERO_OFFSET
             brightness_high = telegram.payload[2]
             brightness_low = telegram.payload[3]
             self._motion_sensor = telegram.payload[4]
@@ -114,7 +121,7 @@ class Sensor(Device):
                 # offset (20 == 0 C, allowing negatives). The 0xE3E5 broadcast
                 # sends the actual value, so only this polled frame subtracts
                 # it. Confirmed on HDL-MSP02.4C: raw 49 -> 29 C.
-                self._current_temperature = telegram.payload[1] - 20
+                self._current_temperature = telegram.payload[1] - _RAW_TEMPERATURE_ZERO_OFFSET
             # 0xFF marks "no humidity sensor" on this frame (e.g. MSP02.4C).
             humidity = telegram.payload[4]
             self._current_humidity = None if humidity == 0xFF else humidity
@@ -137,7 +144,7 @@ class Sensor(Device):
             # (e.g. raw 33 -> incorrectly displayed as 33C instead of the
             # correct 13C), confirmed live against a known-correct room
             # temperature.
-            self._current_temperature = telegram.payload[0] - 20
+            self._current_temperature = telegram.payload[0] - _RAW_TEMPERATURE_ZERO_OFFSET
             brightness_high = telegram.payload[1]
             brightness_low = telegram.payload[2]
             self._motion_sensor = telegram.payload[3]
@@ -150,7 +157,7 @@ class Sensor(Device):
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusAutoResponse:
             # Same fix as BroadcastSensorStatusResponse above - identical
             # frame layout, same missing offset.
-            self._current_temperature = telegram.payload[0] - 20
+            self._current_temperature = telegram.payload[0] - _RAW_TEMPERATURE_ZERO_OFFSET
 
             brightness_high = telegram.payload[1]
             brightness_low = telegram.payload[2]
