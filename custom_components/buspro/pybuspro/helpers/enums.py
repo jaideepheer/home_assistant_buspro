@@ -203,6 +203,17 @@ class OperateCode(Enum):
     ReadSensorStatusResponse = b'\x16\x46'
     BroadcastSensorStatusAutoResponse = b'\x16\x47'
 
+    # Universal-switch "auto turn off after" setting - owned by a sensor
+    # logic rule on an HDL multi-function sensor (MS/MSW/MiniSensor/MSPU/
+    # Sensor_7in1, ...), keyed by the rule's output id (201-248), not by
+    # the Universal Switch device object itself. Decoded from HDL Setup
+    # Tool's MSOUT.cs (UploadSensorInfosToDevice/
+    # DownloadSensorInfosToDevice) and UniversalSwitchSet.cs.
+    ReadUniversalSwitchAutoOff = b'\x16\x0A'
+    ReadUniversalSwitchAutoOffResponse = b'\x16\x0B'
+    WriteUniversalSwitchAutoOff = b'\x16\x0C'
+    WriteUniversalSwitchAutoOffResponse = b'\x16\x0D'
+
     BroadcastTemperatureResponse = b'\xE3\xE5'
     BroadcastLuminanceResponse = b'\xE4\x41'
 
@@ -302,6 +313,21 @@ class OperateCode(Enum):
     ReadGraniteParameterResponse = b'\x2F\x03'
     WriteGraniteParameter = b'\x2F\x04'
     WriteGraniteParameterResponse = b'\x2F\x05'
+
+    # HDL-MClog.431 logic controller: equipment/device enable and the 12
+    # logic groups' own remarks. Decoded from HDL Setup Tool's Logic.cs
+    # (readEquitmentEnable/saveEquitmentEnable, readDesignRemark/
+    # saveDesignRemark). The full 12-group x 20-table rule engine itself
+    # (pin conditions, targets, per-table/per-UV remarks, ...) is out of
+    # scope - see devices/logic_controller.py.
+    ReadLogicEquipmentEnable = b'\xF1\x12'
+    ReadLogicEquipmentEnableResponse = b'\xF1\x13'
+    WriteLogicEquipmentEnable = b'\xF1\x16'
+    WriteLogicEquipmentEnableResponse = b'\xF1\x17'
+    ReadLogicGroupRemark = b'\xDA\x2C'
+    ReadLogicGroupRemarkResponse = b'\xDA\x2D'
+    WriteLogicGroupRemark = b'\xDA\x2E'
+    WriteLogicGroupRemarkResponse = b'\xDA\x2F'
 
     """
     # 

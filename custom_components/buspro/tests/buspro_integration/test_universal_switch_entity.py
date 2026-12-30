@@ -4,10 +4,10 @@ Covers: the DEVICE_TYPE_UNIVERSAL_SWITCH branch of switch.py's
 async_setup_entry (reusing the same managed-channel machinery as relay
 channels), the disabled-channel close() needed because a UniversalSwitch
 owns its bus callback directly (no shared coordinator like RelayModule), and
-BusproSwitch's polling flag: UniversalSwitch.read_status() is not
-implemented, so its entity must opt out of the periodic reconcile and leave
-async_update a no-op, while a relay-style (polling=True) entity keeps
-reconciling as before.
+BusproSwitch's polling flag: UniversalSwitch.read_status() reuses the same
+ReadStatusOfUniversalSwitch read already sent once at startup, so its
+entity keeps the default periodic reconcile (polling=True), same as a
+relay channel.
 """
 
 import asyncio
@@ -155,7 +155,7 @@ class ManagedUniversalSwitchSetupTest(_SwitchModuleTestCase):
             )
         return created, added
 
-    def test_named_channel_creates_an_enabled_non_polling_switch(self):
+    def test_named_channel_creates_an_enabled_polling_switch(self):
         device_config = self._device_config([self._channel(3, "Scene A")])
         created, added = self._setup(device_config)
 
@@ -165,7 +165,7 @@ class ManagedUniversalSwitchSetupTest(_SwitchModuleTestCase):
 
         self.assertEqual(len(added), 1)
         self.assertTrue(added[0].channel_enabled)
-        self.assertFalse(added[0].polling)
+        self.assertTrue(added[0].polling)
 
     def test_unconfigured_channel_is_closed_but_still_created_disabled(self):
         """Mirrors cover.py's own disabled-channel handling: a UniversalSwitch
@@ -204,10 +204,10 @@ class _FakeSwitchDevice:
 
 
 class BusproSwitchPollingTest(_SwitchModuleTestCase):
-    """UniversalSwitch.read_status() is not implemented, so its entity opts
-    out of BusproDeviceEntity's periodic reconcile (``polling=False``); a
-    relay channel keeps reconciling as before (``polling=True``, the
-    default)."""
+    """BusproSwitch's ``polling`` flag: ``polling=False`` opts a device out
+    of BusproDeviceEntity's periodic reconcile and leaves async_update a
+    no-op; ``polling=True`` (the default) keeps reconciling via
+    read_status(), as both a relay channel and a universal switch do."""
 
     def _entity(self, polling):
         device = _FakeSwitchDevice()
