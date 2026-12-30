@@ -31,3 +31,11 @@ class Generics:
             return enum(value)
         except ValueError:
             return None
+
+    @staticmethod
+    def decode_sign_magnitude_byte(raw: int) -> int:
+        """Decode HDL's sign-magnitude temperature byte: high bit 0 is
+        positive, 1 is negative, the remaining 7 bits are the magnitude
+        (operation-codes spec, "Read temperature"/"Floor heating" sections)."""
+        magnitude = raw & 0x7F
+        return -magnitude if (raw >> 7) else magnitude

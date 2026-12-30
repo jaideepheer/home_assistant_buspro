@@ -197,6 +197,9 @@ class TestClimateBroadcastTemperatureResponse(unittest.TestCase):
 class TestFloorHeatingReadStatusResponse(unittest.TestCase):
     """Opcode 0x1945 in FloorHeating (climate.py).
     Layout: [temp_type, current_temp, status, mode, normal, day, night, away] (8 bytes min).
+    current_temp is a sign-magnitude byte (high bit 0/1 = positive/negative,
+    low 7 bits = magnitude), per HDL's own "Floor heating: Read status
+    feedback" spec.
     """
     def setUp(self):
         self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
@@ -227,6 +230,13 @@ class TestFloorHeatingReadStatusResponse(unittest.TestCase):
         device._telegram_received_cb(_telegram(OperateCode.ReadFloorHeatingStatusResponse,
                                                [0, 22, 1]))
         device._call_device_updated.assert_not_called()
+
+    def test_negative_temperature_sign_bit_decoded(self):
+        device = _make_floor_heating()
+        # high bit set, low 7 bits = 5 -> -5 C
+        device._telegram_received_cb(_telegram(OperateCode.ReadFloorHeatingStatusResponse,
+                                               self._payload(temp=0x80 | 5)))
+        self.assertEqual(device.temperature, -5)
 
     def test_is_on_when_status_1(self):
         device = _make_floor_heating()

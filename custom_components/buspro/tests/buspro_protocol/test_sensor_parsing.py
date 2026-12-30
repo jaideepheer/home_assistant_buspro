@@ -44,7 +44,11 @@ def _telegram(operate_code, payload, target_address=None, source_address=None):
 
 
 class TestReadSensorStatusResponse(unittest.TestCase):
-    """Opcode 0x1646 — polled read, addressed unicast to client."""
+    """Opcode 0x1646 — polled read, addressed unicast to client.
+    Temperature is raw - 20 offset (same formula as 0x1605's sensors-in-one
+    frame): HDL's "12in1"/"8in1" Read status feedback spec gives it as raw
+    0-80 -> -20 C-60 C.
+    """
 
     def _addressed_to_client(self, payload):
         return _telegram(
@@ -60,13 +64,22 @@ class TestReadSensorStatusResponse(unittest.TestCase):
             target_address=(9, 9),
         )
 
-    def test_temperature_parsed_when_addressed_to_client(self):
+    def test_temperature_offset_subtracted_when_addressed_to_client(self):
         sensor = _make_sensor()
-        # payload: [success, temp, bri_hi, bri_lo, motion, sonic, dc1, dc2]
+        # payload: [success, raw_temp, bri_hi, bri_lo, motion, sonic, dc1, dc2]
+        # raw 49 -> 29 C
         sensor._handle_telegram(
-            self._addressed_to_client([SuccessOrFailure.Success.value[0], 23, 0, 0, 0, 0, 0, 0])
+            self._addressed_to_client([SuccessOrFailure.Success.value[0], 49, 0, 0, 0, 0, 0, 0])
         )
-        self.assertEqual(sensor.temperature, 23)
+        self.assertEqual(sensor.temperature, 29)
+
+    def test_temperature_negative(self):
+        sensor = _make_sensor()
+        # raw 15 -> -5 C
+        sensor._handle_telegram(
+            self._addressed_to_client([SuccessOrFailure.Success.value[0], 15, 0, 0, 0, 0, 0, 0])
+        )
+        self.assertEqual(sensor.temperature, -5)
 
     def test_temperature_not_updated_when_not_addressed_to_client(self):
         sensor = _make_sensor()

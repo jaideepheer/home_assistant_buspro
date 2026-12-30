@@ -1,9 +1,9 @@
 import asyncio
 import logging
 
-# from ..helpers.generics import Generics
 from ..control import _ReadSensorStatus, _ReadStatusOfUniversalSwitch, _ReadStatusOfChannels, _ReadFloorHeatingStatus, \
     _ReadDryContactStatus, _ReadSensorsInOneStatus
+from ...helpers.generics import Generics
 from ..device import Device, read_until_answered, startup_read_delay
 from ...helpers.enums import *
 
@@ -58,7 +58,10 @@ class Sensor(Device):
                 return
             success_or_fail = telegram.payload[0]
             if self._is_response_for_client(telegram):
-                self._current_temperature = telegram.payload[1]
+                # 12in1/8in1 "Read status feedback" (0x1646) encodes
+                # temperature as raw 0-80 -> -20 C-60 C, same -20 offset as
+                # the sensors-in-one frame below.
+                self._current_temperature = telegram.payload[1] - 20
             brightness_high = telegram.payload[2]
             brightness_low = telegram.payload[3]
             self._motion_sensor = telegram.payload[4]
@@ -115,7 +118,10 @@ class Sensor(Device):
             self._mark_updated()
 
         elif telegram.operate_code == OperateCode.ReadFloorHeatingStatusResponse:
-            self._current_temperature = telegram.payload[1]
+            # Sign-magnitude byte per HDL's "Floor heating: Read status
+            # feedback" (0x1945) spec - see climate.py's own handler for the
+            # same opcode.
+            self._current_temperature = Generics.decode_sign_magnitude_byte(telegram.payload[1])
             self._mark_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:

@@ -383,7 +383,9 @@ class TestSensorReadDryContactStatusResponse(unittest.TestCase):
 
 class TestSensorReadFloorHeatingStatusResponseInSensorContext(unittest.TestCase):
     """Opcode 0x1945 — floor heating response also handled by Sensor.
-    Only sets temperature at payload[1].
+    Sets temperature from payload[1], a sign-magnitude byte (high bit 0/1 =
+    positive/negative, low 7 bits = magnitude) per HDL's own "Floor heating:
+    Read status feedback" spec.
     """
     def setUp(self):
         self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
@@ -401,6 +403,16 @@ class TestSensorReadFloorHeatingStatusResponseInSensorContext(unittest.TestCase)
         sensor._call_device_updated = MagicMock()
         sensor._handle_telegram(_telegram(OperateCode.ReadFloorHeatingStatusResponse, [0, 22]))
         self.assertEqual(sensor.temperature, 22)
+
+    def test_negative_temperature_sign_bit_decoded(self):
+        buspro = MagicMock()
+        buspro.client_address = CLIENT_ADDRESS
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            sensor = Sensor(buspro, DEVICE_ADDRESS)
+        sensor._call_device_updated = MagicMock()
+        # high bit set, low 7 bits = 5 -> -5 C
+        sensor._handle_telegram(_telegram(OperateCode.ReadFloorHeatingStatusResponse, [0, 0x80 | 5]))
+        self.assertEqual(sensor.temperature, -5)
 
     def test_device_updated_called(self):
         buspro = MagicMock()

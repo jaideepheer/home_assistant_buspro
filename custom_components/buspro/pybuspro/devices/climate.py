@@ -243,7 +243,11 @@ class FloorHeating(Device):
             if len(telegram.payload) < 8:
                 return
             self._temperature_type = telegram.payload[0]
-            self._current_temperature = telegram.payload[1]
+            # Sign-magnitude byte, per HDL's own "Floor heating: Read status
+            # feedback" (0x1945) spec: high bit 0/1 positive/negative, the
+            # rest is the magnitude - same encoding as the legacy temperature
+            # read below, just previously missed here.
+            self._current_temperature = Generics.decode_sign_magnitude_byte(telegram.payload[1])
             self._status = telegram.payload[2]
             self._mode = telegram.payload[3]
             self._normal_temperature = telegram.payload[4]
@@ -313,9 +317,7 @@ class FloorHeating(Device):
                 return
             if self._channel_number is not None and telegram.payload[0] != self._channel_number:
                 return
-            raw_temp = telegram.payload[1]
-            sign = -1 if (raw_temp >> 7) else 1
-            self._current_temperature = sign * (raw_temp & 0x7F)
+            self._current_temperature = Generics.decode_sign_magnitude_byte(telegram.payload[1])
             self._on_confirmed_update()
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:

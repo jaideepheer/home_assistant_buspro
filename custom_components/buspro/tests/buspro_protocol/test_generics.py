@@ -31,6 +31,14 @@ class GenericsTests(unittest.TestCase):
         self.assertIsNone(self.g.get_enum_value(DeviceType, b"\x12\x34"))
         self.assertIsNone(self.g.get_enum_value(OperateCode, b"\x12\x34"))
 
+    def test_decode_sign_magnitude_byte_positive(self):
+        self.assertEqual(self.g.decode_sign_magnitude_byte(22), 22)
+        self.assertEqual(self.g.decode_sign_magnitude_byte(0), 0)
+
+    def test_decode_sign_magnitude_byte_negative(self):
+        # high bit set, low 7 bits = 5 -> -5
+        self.assertEqual(self.g.decode_sign_magnitude_byte(0x80 | 5), -5)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -42,12 +42,14 @@ class SensorProtocolTest(unittest.IsolatedAsyncioTestCase):
         telegram = Telegram()
         telegram.operate_code = OperateCode.ReadSensorStatusResponse
         telegram.target_address = bus.client_address
+        # payload[1] carries temperature as raw 0-80 -> -20 C-60 C (same -20
+        # offset as the sensors-in-one frame): raw 23 -> 3 C.
         telegram.payload = [0xF8, 23, 0x01, 0x2C, 1, 0, 1, 0]
 
         sensor._telegram_received_cb(telegram)
         await asyncio.sleep(0)
 
-        self.assertEqual(sensor.temperature, 23)
+        self.assertEqual(sensor.temperature, 3)
         self.assertEqual(sensor.brightness, 300)
         self.assertTrue(sensor.movement)
         self.assertTrue(sensor.dry_contact_1_is_on)

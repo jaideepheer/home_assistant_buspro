@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A 12in1/8in1 sensor module's temperature read 20 degrees too high.**
+  Confirmed against HDL's own official "8in1"/"12in1" "Read status
+  feedback" (0x1646) opcode documentation: the temperature byte is raw
+  0-80 mapped to -20 C-60 C, the same -20 offset the sensors-in-one frame
+  (0x1605) already applied - 0x1646 just never got it.
+- **A floor heating status read could show a wildly wrong value below
+  freezing.** Confirmed against HDL's own official "Floor heating: Read
+  status feedback" (0x1945) opcode documentation: the temperature byte is
+  sign-magnitude (high bit 0/1 positive/negative, low 7 bits the
+  magnitude) - the same encoding the legacy temperature opcode (0xE3E8)
+  already decoded correctly, but 0x1945 read the raw byte directly.
+  `Generics.decode_sign_magnitude_byte()` centralizes the decode now used
+  by both.
 - **Setting an AC's mode could lock the panel instead.** `PanelACCommand.MODE`
   was `2`, chosen only because it didn't collide with the already-verified
   `STATUS`/`TEMPERATURE` commands - confirmed against HDL's own official
