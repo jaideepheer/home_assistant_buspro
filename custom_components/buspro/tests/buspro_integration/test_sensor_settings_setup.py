@@ -143,6 +143,7 @@ class SensorSettingsSetupTest(unittest.TestCase):
                 "buspro-2.12-settings-constant_lighting_kp",
                 "buspro-2.12-settings-constant_lighting_ki",
                 "buspro-2.13-settings-temperature_compensation_12in1",
+                "buspro-2.13-settings-pir_sensitivity_12in1",
                 "buspro-2.10-settings-pir_sensitivity",
                 "buspro-2.10-settings-temperature_compensation",
                 "buspro-2.10-settings-constant_lighting_lux",
@@ -155,9 +156,20 @@ class SensorSettingsSetupTest(unittest.TestCase):
         temp_02 = entities["buspro-2.12-settings-temperature_compensation"]
         temp_07 = entities["buspro-2.10-settings-temperature_compensation"]
         lux = entities["buspro-2.12-settings-illuminance_compensation"]
+        pir_sensitivity_12in1 = entities["buspro-2.13-settings-pir_sensitivity_12in1"]
         self.assertEqual((temp_02._attr_native_min_value, temp_02._attr_native_max_value), (-5, 5))
         self.assertEqual((temp_07._attr_native_min_value, temp_07._attr_native_max_value), (-10, 10))
         self.assertEqual((lux._attr_native_min_value, lux._attr_native_max_value), (-100, 100))
+        # frm12in1.cs's sbSensitivity1 HScrollBar: .Minimum=1 explicitly,
+        # no .Maximum= line so it keeps WinForms' default of 100 - see
+        # catalog/sensor.py's "HDL-MS08M.4C" entry.
+        self.assertEqual(
+            (
+                pir_sensitivity_12in1._attr_native_min_value,
+                pir_sensitivity_12in1._attr_native_max_value,
+            ),
+            (1, 100),
+        )
         self.assertEqual(self.settings[(2, 12)].write_flag, 0x01)
         self.assertEqual(self.settings[(2, 10)].write_flag, 0x00)
 

@@ -24,6 +24,7 @@ from pybuspro.devices.sensor import (  # noqa: E402
     ILLUMINANCE_COMPENSATION,
     LOGIC_CONDITION,
     PIR_LED,
+    PIR_SENSITIVITY_12IN1,
     PIR_SENSOR,
     PIR_SENSOR_12IN1,
     SENSOR_BROADCAST,
@@ -521,6 +522,69 @@ class Enable12in1Test(unittest.IsolatedAsyncioTestCase):
         # been confirmed to tolerate.
         self.assertEqual(len(telegrams[0].payload), 9)
         self.assertEqual(list(telegrams[0].payload)[7:], [0, 0])
+
+
+class Sensitivity12in1Test(unittest.IsolatedAsyncioTestCase):
+    """12in1 family's own PIR/ultrasonic sensitivity block (0x166E/0x1670).
+    Same no-confirmed-ack write() path as Compensation12in1Test/
+    Enable12in1Test above - see enums.py. UNLIKE those two blocks, this
+    2-byte length is decompiled-source-only and has NOT been
+    live-verified - see SENSITIVITY_12IN1_BLOCK's own comment in
+    settings.py; this test only exercises the code against that
+    unverified, decompiled-source-derived shape."""
+
+    MS08M = (2, 13)
+    # [success, pir, ultrasonic] - decompiled-source-only length, not a
+    # live capture (see class docstring above).
+    READ = [0xF8, 40, 60]
+
+    async def asyncSetUp(self):
+        self.bus = _Bus()
+        import pybuspro.devices.sensor.settings as settings_module
+
+        self._settings_module = settings_module
+        self._original_delay = settings_module._NO_ACK_REREAD_DELAY_SECONDS
+        settings_module._NO_ACK_REREAD_DELAY_SECONDS = 0
+        self.addCleanup(
+            setattr,
+            settings_module,
+            "_NO_ACK_REREAD_DELAY_SECONDS",
+            self._original_delay,
+        )
+        self.settings = SensorSettings(self.bus, self.MS08M)
+        self.addCleanup(self.settings.close)
+
+    def test_read_response_decodes_pir_sensitivity(self):
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1SensitivityResponse, self.READ, self.MS08M
+            )
+        )
+        self.assertEqual(self.settings.value(PIR_SENSITIVITY_12IN1), 40)
+
+    async def test_write_does_not_wait_for_an_ack(self):
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1SensitivityResponse, self.READ, self.MS08M
+            )
+        )
+        result = await self.settings.write(PIR_SENSITIVITY_12IN1, 55)
+        await asyncio.sleep(0)
+        self.assertTrue(result)
+        self.assertEqual(self.settings.value(PIR_SENSITIVITY_12IN1), 55)
+        telegrams = self.bus.network_interface.telegrams
+        codes = [t.operate_code for t in telegrams]
+        self.assertEqual(
+            codes,
+            [
+                OperateCode.WriteSensor12in1Sensitivity,
+                OperateCode.ReadSensor12in1Sensitivity,
+            ],
+        )
+        # Sensor_12in1.cs's write path sends exactly 2 bytes here (unlike
+        # the other two 12in1 blocks) - no WRITE_PAD_LENGTH entry for this
+        # block, so the write must stay 2 bytes, not be padded further.
+        self.assertEqual(list(telegrams[0].payload), [55, 60])
 
 
 if __name__ == "__main__":
