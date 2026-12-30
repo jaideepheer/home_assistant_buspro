@@ -338,7 +338,9 @@ def _reconcile_device_areas(hass: HomeAssistant, config_entry: ConfigEntry) -> N
         if area is None:
             continue
         identifier = next(iter(managed_device_info(device_config).identifiers))
-        entry = device_registry.async_get_device_by_identifier(identifier)
+        entry = device_registry.async_get_device_by_identifier(
+            identifier, config_entry.entry_id
+        )
         if entry is not None and entry.area_id != area.id:
             device_registry.async_update_device(entry.id, area_id=area.id)
 

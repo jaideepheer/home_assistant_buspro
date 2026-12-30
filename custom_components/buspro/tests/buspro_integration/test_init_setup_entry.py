@@ -142,7 +142,11 @@ class _FakeDeviceRegistryForAreas:
         self._devices = devices
         self.updated = []
 
-    def async_get_device_by_identifier(self, identifier):
+    def async_get_device_by_identifier(self, identifier, config_entry_id):
+        # Real signature requires both args (confirmed live: HA 2026.12.4
+        # raises TypeError without config_entry_id) - this stub takes it
+        # too, so a future call site regressing to the wrong arity fails
+        # here instead of only in production.
         for device in self._devices:
             if identifier in device.identifiers:
                 return device
