@@ -1,7 +1,7 @@
 """Configuration numbers for HDL Buspro multisensors and smart panels.
 
 Multisensors: temperature / illuminance compensation, PIR sensitivity and
-constant lighting parameters. Panels: indicator / backlight brightness, press
+constant lighting parameters. Panels: backlight / standby brightness, press
 times, minimum dimming brightness, proximity sensitivity and temperature
 broadcast target. All are stored in the device itself (the same values HDL
 Buspro Setup Tool edits).
@@ -54,15 +54,15 @@ from .pybuspro.devices.panel import (
     BROADCAST_COMPENSATION,
     BROADCAST_SUBNET,
     COMPENSATION_RANGE,
-    DOUBLE_CLICK,
     ECO_DELAY,
     ECO_DELAY_RANGE,
     ECO_INDICATOR_BRIGHTNESS,
     LONG_PRESS,
     MIN_DIMMING_BRIGHTNESS,
-    OFF_BRIGHTNESS,
-    ON_BRIGHTNESS,
     PROXIMITY_SENSITIVITY,
+    STANDBY_LEVEL,
+    STANDBY_RETURN_DELAY,
+    STANDBY_RETURN_DELAY_RANGE,
 )
 from .pybuspro.devices.sensor import (
     CONSTANT_LIGHTING_CYCLE,
@@ -101,10 +101,19 @@ CONSTANT_LIGHTING_NUMBERS = (
 
 # (field, name, (min, max), unit, step); ranges as shown by HDL Buspro Setup Tool.
 PANEL_NUMBERS = (
-    (OFF_BRIGHTNESS, "Indicator brightness (off)", (0, 100), PERCENTAGE, 1),
-    (ON_BRIGHTNESS, "Indicator brightness (on)", (0, 100), PERCENTAGE, 1),
     (ECO_DELAY, "Eco mode delay", ECO_DELAY_RANGE, UnitOfTime.SECONDS, 1),
-    (BACKLIGHT_BRIGHTNESS, "Backlight brightness", (0, 10), None, 1),
+    # The Setup Tool's persisted "Backlight Brightness:" default - not
+    # confirmed to be the same value as the live PanelControl backlight_level
+    # field (a different opcode), so kept as a separate entity.
+    (BACKLIGHT_BRIGHTNESS, "Backlight brightness (default)", (0, 100), PERCENTAGE, 1),
+    (STANDBY_LEVEL, "Standby level", (0, 100), PERCENTAGE, 1),
+    (
+        STANDBY_RETURN_DELAY,
+        "Standby return delay",
+        STANDBY_RETURN_DELAY_RANGE,
+        UnitOfTime.SECONDS,
+        1,
+    ),
     (
         ECO_INDICATOR_BRIGHTNESS,
         "Eco indicator brightness",
@@ -113,7 +122,6 @@ PANEL_NUMBERS = (
         1,
     ),
     (LONG_PRESS, "Long press time", (0.3, 25.0), UnitOfTime.SECONDS, 0.1),
-    (DOUBLE_CLICK, "Double click time", (0.1, 2.0), UnitOfTime.SECONDS, 0.1),
     (MIN_DIMMING_BRIGHTNESS, "Min dimming brightness", (0, 100), PERCENTAGE, 1),
     (PROXIMITY_SENSITIVITY, "Proximity sensitivity", (0, 100), PERCENTAGE, 1),
     (

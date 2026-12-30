@@ -408,12 +408,11 @@ class PanelSettingsSetupTest(unittest.TestCase):
             {
                 f"buspro-2.103-settings-{field}"
                 for field in (
-                    "off_brightness",
-                    "on_brightness",
                     "backlight_brightness",
+                    "standby_level",
+                    "standby_return_delay",
                     "eco_indicator_brightness",
                     "long_press",
-                    "double_click",
                     "min_dimming_brightness",
                     "proximity_sensitivity",
                     "eco_delay",
@@ -426,7 +425,7 @@ class PanelSettingsSetupTest(unittest.TestCase):
         backlight = entities["buspro-2.103-settings-backlight_brightness"]
         self.assertEqual(
             (backlight._attr_native_min_value, backlight._attr_native_max_value),
-            (0, 10),
+            (0, 100),
         )
         long_press = entities["buspro-2.103-settings-long_press"]
         self.assertEqual(
@@ -457,20 +456,20 @@ class PanelSettingsSetupTest(unittest.TestCase):
         self.assertEqual(
             set(entities),
             {
-                "buspro-2.103-settings-lock",
                 "buspro-2.103-settings-eco_mode",
                 "buspro-2.103-settings-wake_up",
                 "buspro-2.103-settings-proximity_sensing",
                 "buspro-2.103-settings-broadcast_temperature",
+                "buspro-2.103-settings-sound_enable",
             },
         )
         settings = self.settings[(2, 103)]
-        lock = entities["buspro-2.103-settings-lock"]
-        asyncio.run(lock.async_turn_on())
-        settings.write.assert_awaited_once_with("lock", True)
+        beep = entities["buspro-2.103-settings-sound_enable"]
+        asyncio.run(beep.async_turn_on())
+        settings.write.assert_awaited_once_with("sound_enable", True)
         settings.write.return_value = False
         with self.assertRaises(_HomeAssistantError) as ctx:
-            asyncio.run(lock.async_turn_off())
+            asyncio.run(beep.async_turn_off())
         self.assertIn("Panel did not confirm", str(ctx.exception))
 
     def test_selects(self):

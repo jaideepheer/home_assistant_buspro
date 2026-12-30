@@ -26,8 +26,8 @@ from .pybuspro.devices import granite
 from .pybuspro.devices.panel import (
     BROADCAST_TEMPERATURE,
     ECO_MODE,
-    LOCK,
     PROXIMITY_SENSING,
+    SOUND_ENABLE,
     WAKE_UP,
 )
 from .const import (
@@ -185,11 +185,11 @@ def _sensor_settings_switches(module, hass, config_entry):
 
 
 PANEL_SETTING_SWITCHES = (
-    (LOCK, "Lock panel"),
     (ECO_MODE, "Eco mode"),
     (WAKE_UP, "Wake up and trigger"),
     (PROXIMITY_SENSING, "Proximity sensing"),
     (BROADCAST_TEMPERATURE, "Broadcast temperature"),
+    (SOUND_ENABLE, "Key press beep"),
 )
 
 
