@@ -446,7 +446,8 @@ class Compensation12in1Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.settings.value(TEMPERATURE_COMPENSATION_12IN1), -5
         )
-        codes = [t.operate_code for t in self.bus.network_interface.telegrams]
+        telegrams = self.bus.network_interface.telegrams
+        codes = [t.operate_code for t in telegrams]
         self.assertEqual(
             codes,
             [
@@ -454,6 +455,11 @@ class Compensation12in1Test(unittest.IsolatedAsyncioTestCase):
                 OperateCode.ReadSensor12in1Compensation,
             ],
         )
+        # Sensor_12in1.cs's own write path always sends 4 bytes (see
+        # WRITE_PAD_LENGTH in settings.py) even though the read-back is
+        # only ever 1 - same reasoning as the enable block's write test.
+        self.assertEqual(len(telegrams[0].payload), 4)
+        self.assertEqual(list(telegrams[0].payload)[1:], [0, 0, 0])
 
 
 class Enable12in1Test(unittest.IsolatedAsyncioTestCase):

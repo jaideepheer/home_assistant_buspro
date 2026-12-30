@@ -209,7 +209,16 @@ FLAG_INDEX = 13
 # guessed real value) since neither of the two padding bytes (UV switch 2,
 # logic condition) has a live-confirmed value or an exposed entity to
 # write one from.
-WRITE_PAD_LENGTH = {ENABLE_12IN1_BLOCK: 9}
+#
+# COMPENSATION_12IN1_BLOCK is the same shape: Sensor_12in1.cs's write path
+# (same source file, the ParamSensors[0:2] write right before the
+# EnableSensors one above) allocates ``numArray5 = new byte[4]`` and only
+# copies 2 real bytes into it, sending the array - i.e. a 4-byte write to
+# 0x1643, trailing 2 bytes zero, even though the read response is only
+# ever 1 byte (see COMPENSATION_12IN1_BLOCK's own comment). The illuminance
+# byte (index 1) is zero-padded too, same reasoning as the enable block's
+# padding: no live-confirmed value and no exposed entity for it.
+WRITE_PAD_LENGTH = {ENABLE_12IN1_BLOCK: 9, COMPENSATION_12IN1_BLOCK: 4}
 
 TEMPERATURE_COMPENSATION = "temperature_compensation"
 ILLUMINANCE_COMPENSATION = "illuminance_compensation"
