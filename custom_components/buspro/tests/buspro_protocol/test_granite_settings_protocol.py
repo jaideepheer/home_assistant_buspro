@@ -20,6 +20,8 @@ from pybuspro.devices.granite import (  # noqa: E402
     BROADCAST_SUBNET,
     BROADCAST_TEMPERATURE,
     BROADCAST_VOLTAGE,
+    CLOCK_FORMAT,
+    DATE_FORMAT,
     DISPLAY_HUMIDITY,
     DISPLAY_TEMPERATURE,
     ECO_DELAY,
@@ -35,7 +37,13 @@ from pybuspro.devices.granite import (  # noqa: E402
     PROXIMITY_SENSING,
     PROXIMITY_SENSITIVITY,
     SCREENSAVER_PASSWORD,
+    SCREEN_DELAY,
+    SLEEPLIGHT_ENABLED,
+    SLEEPLIGHT_LEVEL,
+    SLEEP_MODE_ENABLED,
     TEMPERATURE_ACCURACY,
+    TEMPERATURE_UNIT,
+    UI_STYLE_MODE,
     UNIVERSAL_PASSWORD,
     GraniteSettings,
 )
@@ -60,6 +68,18 @@ READS = (
     [0x05, 0x01, 0x01, 0x02, 0x64],
     [0x00, 0x00, 0x01, 0x15, 0x06, 0xC3, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
      0x02, 0x01, 0x02, 0x01, 0x02, 0x01],
+)
+
+# Synthetic reads for the parameters added since the capture above (no live
+# panel capture available for these); the byte layout comes from the
+# decompiled HDL Buspro Setup Tool (CommonConfig.cs / CommonBasicInfo.cs).
+NEW_READS = (
+    [0x00, 0x00, 0x01, 0x06, 0x00],  # GlobalTemperatureType: Celsius
+    [0x00, 0x00, 0x01, 0x09, 0x01, 0x05],  # TimeAndDateDisplayMode
+    [0x00, 0x00, 0x01, 0x11, 0x02, 0x58],  # ScreenTime: 600s
+    [0x00, 0x00, 0x01, 0x12, 0x01],  # UIStyle
+    [0x00, 0x00, 0x01, 0x18, 0x01, 0x00, 0x00, 0x00, 0x00],  # SleepMode: enabled
+    [0x00, 0x00, 0x01, 0x1D, 0x01, 0x0A],  # Sleeplight: enabled, level 10
 )
 
 
@@ -100,7 +120,7 @@ class GraniteSettingsTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.settings.close)
 
     def _load(self):
-        for payload in READS:
+        for payload in READS + NEW_READS:
             self.settings._telegram_received_cb(
                 _telegram(OperateCode.ReadGraniteParameterResponse, payload)
             )
@@ -224,7 +244,7 @@ class GraniteSettingsTest(unittest.IsolatedAsyncioTestCase):
             )
         )
         for payload in (
-            [0x00, 0x00, 0x01, 0x1D, 0xFF, 0x00],  # not a setting
+            [0x00, 0x00, 0x01, 0x1A, 0xFF, 0x00],  # not a setting (0x1A is skipped)
             [0x00, 0x00, 0x01],
             [0x00, 0x00, 0x01, 0x07, 0x01],  # shorter than the parameter
         ):
@@ -283,6 +303,63 @@ class GraniteSettingsTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.settings.value(ECO_MODE))
         self.assertIsNone(self.settings.value(ECO_DELAY))
         self.assertEqual(self.settings.build_write_payload(ECO_MODE, True), [0, 30])
+
+    async def test_eco_delay_decodes_the_full_16_bit_value(self):
+        # CommonConfig.cs reads this parameter as myRevBuf[29]*256 +
+        # myRevBuf[30]; a high byte of 0 has always been observed in
+        # captures, but it must still be decoded (and written) correctly.
+        self._load()
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadGraniteParameterResponse,
+                [0x00, 0x00, 0x01, 0x10, 0x01, 0x2C],  # 0x012C == 300
+            )
+        )
+        self.assertEqual(self.settings.value(ECO_DELAY), 300)
+        # 300 is outside the eco-delay range, so the "last known good" delay
+        # used to re-enable eco mode (30, from the earlier capture) is kept.
+        self.assertEqual(self.settings.build_write_payload(ECO_MODE, True), [0, 30])
+
+    async def test_new_parameters_decode_capture(self):
+        self._load()
+        s = self.settings
+        self.assertEqual(s.value(TEMPERATURE_UNIT), 0)
+        self.assertEqual(s.value(CLOCK_FORMAT), 1)
+        self.assertEqual(s.value(DATE_FORMAT), 5)
+        self.assertEqual(s.value(SCREEN_DELAY), 600)
+        self.assertEqual(s.value(UI_STYLE_MODE), 1)
+        self.assertTrue(s.value(SLEEP_MODE_ENABLED))
+        self.assertTrue(s.value(SLEEPLIGHT_ENABLED))
+        self.assertEqual(s.value(SLEEPLIGHT_LEVEL), 10)
+
+    async def test_new_parameters_write_payloads(self):
+        self._load()
+        build = self.settings.build_write_payload
+        self.assertEqual(build(TEMPERATURE_UNIT, 1), [1])
+        self.assertEqual(build(CLOCK_FORMAT, 0), [0, 5])
+        self.assertEqual(build(DATE_FORMAT, 10), [1, 10])
+        self.assertEqual(build(SCREEN_DELAY, 65535), [0xFF, 0xFF])
+        self.assertEqual(build(UI_STYLE_MODE, 0), [0])
+        # Only b0 is written for the sleep group; b1..b4 (the 32 member
+        # bits, not decoded) are kept as read.
+        self.assertEqual(build(SLEEP_MODE_ENABLED, False), [0, 0, 0, 0, 0])
+        self.assertEqual(build(SLEEPLIGHT_ENABLED, False), [0, 10])
+        self.assertEqual(build(SLEEPLIGHT_LEVEL, 20), [1, 20])
+
+    async def test_new_parameters_reject_out_of_range_values(self):
+        self._load()
+        build = self.settings.build_write_payload
+        for field, value in (
+            (TEMPERATURE_UNIT, 2),
+            (CLOCK_FORMAT, 2),
+            (DATE_FORMAT, 25),
+            (SCREEN_DELAY, 65536),
+            (SCREEN_DELAY, -1),
+            (UI_STYLE_MODE, 2),
+            (SLEEPLIGHT_LEVEL, 21),
+        ):
+            with self.assertRaises(ValueError, msg=(field, value)):
+                build(field, value)
 
     async def test_rejects_out_of_range_values(self):
         self._load()

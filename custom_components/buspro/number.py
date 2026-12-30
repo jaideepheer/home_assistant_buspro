@@ -219,6 +219,14 @@ GRANITE_NUMBERS = (
     ),
     (granite.BROADCAST_SUBNET, "Temperature broadcast subnet", (0, 254), None, 1),
     (granite.BROADCAST_DEVICE, "Temperature broadcast device", (0, 254), None, 1),
+    (granite.SCREEN_DELAY, "Screensaver time", (0, 65535), UnitOfTime.SECONDS, 1),
+    (granite.SLEEPLIGHT_LEVEL, "Sleeplight level", (0, 20), None, 1),
+    # UIStyle, clock format and date format are dropdowns in the Setup Tool,
+    # but their option text lives in a resource file this fork does not have;
+    # exposed as the raw index the Setup Tool reads and writes.
+    (granite.UI_STYLE_MODE, "UI style", (0, 1), None, 1),
+    (granite.CLOCK_FORMAT, "Clock format", (0, 1), None, 1),
+    (granite.DATE_FORMAT, "Date format", (0, 24), None, 1),
 )
 
 

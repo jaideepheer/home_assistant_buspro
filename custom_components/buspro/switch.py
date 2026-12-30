@@ -298,6 +298,8 @@ GRANITE_SETTING_SWITCHES = (
     (granite.BROADCAST_VOLTAGE, "Broadcast voltage"),
     (granite.SCREENSAVER_PASSWORD, "Screensaver password"),
     (granite.UNIVERSAL_PASSWORD, "Universal password"),
+    (granite.SLEEP_MODE_ENABLED, "Sleep mode"),
+    (granite.SLEEPLIGHT_ENABLED, "Sleeplight"),
     *(
         (granite.page_field(page), f"Page {page.replace('_', ' ')}")
         for page in granite.PAGE_NAMES

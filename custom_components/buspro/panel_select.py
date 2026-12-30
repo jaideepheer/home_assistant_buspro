@@ -37,6 +37,7 @@ FUNCTION_OPTIONS = {
 }
 LANGUAGE_OPTIONS = {name: code for code, name in granite.LANGUAGES.items()}
 TEMPERATURE_ACCURACY_OPTIONS = {"0.5 °C": 0, "1 °C": 1}
+TEMPERATURE_UNIT_OPTIONS = {"Celsius": 0, "Fahrenheit": 1}
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
@@ -116,6 +117,17 @@ def _granite_selects(module, hass, config_entry):
                 granite.LANGUAGE,
                 "Display language",
                 LANGUAGE_OPTIONS,
+                device_info,
+                module,
+            )
+        )
+        entities.append(
+            BusproPanelSettingSelect(
+                settings,
+                address,
+                granite.TEMPERATURE_UNIT,
+                "Temperature unit",
+                TEMPERATURE_UNIT_OPTIONS,
                 device_info,
                 module,
             )
