@@ -17,7 +17,7 @@ import time
 
 from .control import _GenericControl
 from .device import Device
-from ..helpers.enums import OperateCode
+from ..helpers.enums import OnOff, OperateCode
 
 # The 12 logic groups are numbered 1-12 on the wire (HDL Setup Tool's
 # Logic.cs: readDesignRemark/saveDesignRemark send/receive ``bytIndex+1``).
@@ -228,7 +228,18 @@ class LogicControllerDiagnostics(Device):
         control = _GenericControl(self._buspro)
         control.subnet_id, control.device_id = self._device_address
         control.operate_code = OperateCode.WriteLogicEquipmentEnable
-        control.payload = [_EQUIPMENT_ENABLE_HEADER_BYTE, 1 if enabled else 0]
+        # The enable byte itself uses the same write-side 0xFF/0x00
+        # convention as e.g. UniversalSwitchControl (``OnOff`` in
+        # helpers/enums.py), not a plain 1/0 flag - confirmed against HDL
+        # Setup Tool's FrmMHRCU.cs chbEnable_CheckedChanged, which builds
+        # this exact [1, EquipmentEnable] payload with EquipmentEnable =
+        # byte.MaxValue (255) when checked, 0 otherwise, before calling
+        # Logic.cs's saveEquitmentEnable (opcode 61718 = 0xF116). The read
+        # side already tolerates either byte value (``payload[0] != 0``).
+        control.payload = [
+            _EQUIPMENT_ENABLE_HEADER_BYTE,
+            OnOff.ON.value if enabled else OnOff.OFF.value,
+        ]
         await self._send_confirmed(
             "logic equipment enable", control.send, self._equipment_enable_confirmation()
         )
