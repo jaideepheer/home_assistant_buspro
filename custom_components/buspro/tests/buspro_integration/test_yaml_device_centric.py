@@ -10,7 +10,13 @@ from tests.bootstrap import ensure_homeassistant_stubs
 ensure_homeassistant_stubs()
 
 from custom_components.buspro.catalog import DEVICE_CATALOG  # noqa: E402
-from custom_components.buspro.const import DATA_BUSPRO_CONFIG  # noqa: E402
+from custom_components.buspro.const import (  # noqa: E402
+    CONF_DRY_CONTACT_1,
+    CONF_DRY_CONTACT_2,
+    CONF_MOTION,
+    DATA_BUSPRO_CONFIG,
+    SENSOR_TYPES,
+)
 from custom_components.buspro.managed import (  # noqa: E402
     managed_device_info,
     runtime_managed_devices,
@@ -253,6 +259,28 @@ class DeviceRecordTest(unittest.TestCase):
         self.assertEqual(list(channels), ["climate"])
         self.assertTrue(channels["climate"]["enabled"])
         self.assertEqual(channels["climate"]["name"], "AC Climate")
+
+    def test_multisensor_humidity_and_dry_contacts_already_reachable(self):
+        """A multisensor model with humidity/dry-contact capabilities gets
+        those channels from its capability tuple alone (no "channels" list
+        needed), and the resulting channel keys are already in the sets
+        binary_sensor.py / sensor.py gate on - no further code is needed to
+        expose them from device-centric YAML."""
+        record = device_record(
+            {"address": "1.20", "name": "Hall", "model": "HDL-MSP07M.4C",
+             "device_type": "multisensor"},
+            DEVICE_CATALOG,
+            LOGGER,
+        )
+        channels = _channels(record)
+        self.assertEqual(
+            set(channels),
+            {"temperature", "illuminance", "humidity", CONF_MOTION,
+             CONF_DRY_CONTACT_1, CONF_DRY_CONTACT_2},
+        )
+        for key in (CONF_MOTION, CONF_DRY_CONTACT_1, CONF_DRY_CONTACT_2, "humidity"):
+            self.assertTrue(channels[key]["enabled"])
+        self.assertIn("humidity", SENSOR_TYPES)
 
     def test_ac_hvac_modes_and_temp_limits_pass_through(self):
         record = device_record(
