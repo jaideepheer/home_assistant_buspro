@@ -45,11 +45,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this installation's panels, including a real write/read-back round trip.
   Each field gets its own bus-freshness identity
   (`PanelControl.device_identifier`) so polling one never marks a sibling
-  field on the same panel falsely fresh. Still does not cover double-click
-  (a different, older opcode family whose response came back shorter than
-  expected on this hardware - the exact anomaly class that caused the
-  incident below) or the panel's other documented-but-unverified UI
-  fields.
+  field on the same panel falsely fresh. Does not cover double-click: a
+  live test (write a distinguishing value, read back) confirmed this
+  firmware accepts the write silently but never reflects it on read, so
+  there's no way to show a trustworthy state for it - not implemented, by
+  design, rather than left as an open question.
+- **Wall panel "trigger button on wake", as a real `switch`.** Whether a
+  touch that wakes the panel's backlight also presses the button
+  underneath it immediately, vs needing a second touch once lit
+  (`wake_trigger` channel). A completely different opcode family
+  (`ReadPanelBehaviour`/`WritePanelBehaviour`, 0xE138-0xE13B) from
+  lock/backlight above, confirmed via this installation's own panel
+  family's Setup Tool code path (`EnviroPanel.cs`'s `BasicInfo[18]`) -
+  not `panel/fields.py`'s unrelated-model `WAKE_UP`, which happens to
+  share the same byte position by coincidence (see
+  `pybuspro/devices/panel_wake_trigger.py`).
+- **Per-channel fan `dimmable` override, in YAML or the options flow.**
+  A fan channel on an otherwise-dimmable module can now be forced to
+  plain on/off (no speed), when the load wired to it doesn't actually
+  support variable speed - `dimmable` in device-centric YAML, or a
+  toggle on the device's channels step in the UI. Left unset, the
+  model's own `dimmable` flag applies, exactly as before this existed.
+- **Multisensor temperature/illuminance compensation, as real `number`
+  entities**, on the generic `"HDL Buspro Multisensor"` catalog model.
+  Confirmed on a live unit: the settings block (`0x1600`/`0x1602`) reads
+  back a full, untruncated response (unlike the wall panel's blocks,
+  which came back short), and both compensation values currently read 0
+  (neutral) - ruling out a mis-set compensation as the cause of an
+  unexpectedly-low illuminance reading seen on this installation. The
+  illuminance range is confirmed against HDL's own Setup Tool UI for
+  this opcode; the temperature range is borrowed from the closest known
+  model and not independently verified for this exact hardware.
 - **Shared bus-wide freshness tracking.** Every device now stamps a
   gateway-shared registry (`pybuspro/bus_state.py`) whenever it decodes a
   genuinely confirmed value - a real status read or broadcast, never an

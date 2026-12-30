@@ -11,6 +11,7 @@ from homeassistant.helpers import selector
 from ..const import (
     CONF_AC_HVAC_MODES,
     CONF_CHANNEL_COUNT,
+    CONF_CHANNEL_DIMMABLE,
     CONF_CHANNEL_REVERSE,
     CONF_CHANNEL_TRAVEL_TIME,
     CONF_CLIENT_ADDRESS,
@@ -29,6 +30,7 @@ from ..const import (
     DEVICE_TYPE_AC,
     DEVICE_TYPE_COVER,
     DEVICE_TYPE_DIMMER,
+    DEVICE_TYPE_FAN,
     DOMAIN,
     CONF_HOST,
     CONF_MANAGED_DEVICES,
@@ -488,6 +490,7 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
             and len(channel_keys) >= 3
         )
         cover_capable = draft[CONF_DEVICE_TYPE] == DEVICE_TYPE_COVER
+        fan_capable = draft[CONF_DEVICE_TYPE] == DEVICE_TYPE_FAN
         errors = {}
         color_groups = None
         if user_input is not None and colour_capable:
@@ -512,6 +515,11 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
                         fields[CONF_CHANNEL_TRAVEL_TIME] = float(travel_time)
                     if fields:
                         extra[key] = fields
+            if fan_capable:
+                for key in channel_keys:
+                    chosen = user_input.get(f"channel_{key}_dimmable", spec.dimmable)
+                    if chosen != spec.dimmable:
+                        extra[key] = {CONF_CHANNEL_DIMMABLE: bool(chosen)}
             draft[CONF_CHANNELS] = build_channels(
                 draft[CONF_ADDRESS],
                 draft[CONF_DEVICE_TYPE],
@@ -573,6 +581,13 @@ class BusproOptionsFlow(config_entries.OptionsFlow):
                         min=0, max=300, step=0.5, mode=selector.NumberSelectorMode.BOX
                     )
                 )
+            if fan_capable:
+                schema[
+                    vol.Optional(
+                        f"channel_{key}_dimmable",
+                        default=bool(current.get(CONF_CHANNEL_DIMMABLE, spec.dimmable)),
+                    )
+                ] = selector.BooleanSelector()
         if colour_capable:
             current_groups = format_color_groups(draft.get(CONF_COLOR_GROUPS, ()))
             if user_input is not None:

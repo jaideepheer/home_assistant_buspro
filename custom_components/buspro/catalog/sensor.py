@@ -101,5 +101,22 @@ SENSOR_MODELS = {
             "dry_contact_2",
         ),
         generic=True,
+        # PIR_BLOCK (0x1600/0x1602) round-trips cleanly on this exact live
+        # unit - confirmed a full, untruncated 14-byte response (unlike the
+        # wall panel's blocks, which came back short) - so this is lower
+        # risk than most "generic" entries. temperature/illuminance
+        # compensation both read back 0 (neutral) live; write_flag=0x00
+        # matches that same already-0 byte, so a write is a no-op on the
+        # one byte we don't independently know the meaning of. The
+        # illuminance range (-100..100 lux) is confirmed against the
+        # Setup Tool's own UI for this opcode (FrmMiniSensor.cs); the
+        # temperature range is borrowed from the closest known model
+        # (HDL-MSP07M.4C) and not independently verified for this exact
+        # hardware - a real, disclosed gap, not a guess dressed up as fact.
+        sensor_settings={
+            "temperature_compensation": (-10, 10),
+            "illuminance_compensation": (-100, 100),
+            "write_flag": 0x00,
+        },
     ),
 }

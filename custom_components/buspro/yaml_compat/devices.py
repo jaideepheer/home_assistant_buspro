@@ -19,6 +19,7 @@ from ..const import (
     CONF_CHANNEL_ENABLED,
     CONF_CHANNEL_LOAD_TYPE,
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_DIMMABLE,
     CONF_CHANNEL_REVERSE,
     CONF_CHANNEL_TRAVEL_TIME,
     CONF_CHANNELS,
@@ -33,6 +34,7 @@ from ..const import (
     CONF_UNIQUE_ID,
     DEVICE_TYPE_COVER,
     DEVICE_TYPE_DIMMER,
+    DEVICE_TYPE_FAN,
     DEVICE_TYPE_RELAY,
     DOMAIN,
 )
@@ -111,6 +113,21 @@ def _cover_channel_overrides(yaml_channels: list[dict] | None, keys: list) -> di
             fields[CONF_CHANNEL_TRAVEL_TIME] = float(channel[CONF_CHANNEL_TRAVEL_TIME])
         if fields:
             overrides[key] = fields
+    return overrides
+
+
+def _fan_channel_overrides(yaml_channels: list[dict] | None, keys: list) -> dict:
+    """Per-channel ``dimmable`` for fan channels - lets one channel on an
+    otherwise-dimmable model be forced to plain on/off, when the load
+    wired to it doesn't actually support variable speed. Unset: the
+    model's own ``dimmable`` applies, as before this existed."""
+    overrides = {}
+    for channel in yaml_channels or ():
+        key = _channel_key(channel.get(CONF_CHANNEL_NUMBER), keys)
+        if key is None:
+            continue
+        if CONF_CHANNEL_DIMMABLE in channel:
+            overrides[key] = {CONF_CHANNEL_DIMMABLE: bool(channel[CONF_CHANNEL_DIMMABLE])}
     return overrides
 
 
@@ -234,6 +251,8 @@ def device_record(
     channel_overrides = (
         _cover_channel_overrides(yaml_channels, keys)
         if device_type == DEVICE_TYPE_COVER
+        else _fan_channel_overrides(yaml_channels, keys)
+        if device_type == DEVICE_TYPE_FAN
         else None
     )
     channels = build_channel_records(

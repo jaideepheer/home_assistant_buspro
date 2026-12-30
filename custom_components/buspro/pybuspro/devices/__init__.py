@@ -1,5 +1,6 @@
 from .climate import Climate, FloorHeating, ControlFloorHeatingStatus, ControlPanelAC
 from .panel_control import PanelControl
+from .panel_wake_trigger import PanelWakeTrigger
 from .color_light import ColorLight
 from .control import *
 from .device import Device

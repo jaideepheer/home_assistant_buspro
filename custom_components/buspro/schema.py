@@ -18,6 +18,7 @@ from .const import (
     CONF_CHANNEL_LOAD_TYPE,
     CONF_CHANNEL_NUMBER,
     CONF_CHANNEL_REVERSE,
+    CONF_CHANNEL_DIMMABLE,
     CONF_CHANNEL_TRAVEL_TIME,
     CONF_CHANNELS,
     CONF_COLOR_GROUPS,
@@ -91,6 +92,8 @@ CHANNEL_SCHEMA = vol.Schema({
     # Cover channels only; see const.py.
     vol.Optional(CONF_CHANNEL_REVERSE): cv.boolean,
     vol.Optional(CONF_CHANNEL_TRAVEL_TIME): vol.All(cv.positive_float, vol.Range(min=0.1)),
+    # Fan channels only; see const.py.
+    vol.Optional(CONF_CHANNEL_DIMMABLE): cv.boolean,
 })
 
 # Dimmers only: channels (red, green, blue[, white]) driven as one light.

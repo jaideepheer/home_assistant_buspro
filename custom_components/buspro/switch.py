@@ -139,6 +139,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_panel_settings_switches(module, hass, config_entry))
     entities.extend(_granite_settings_switches(module, hass, config_entry))
     entities.extend(_panel_backlight_switches(module, hass, config_entry))
+    entities.extend(_panel_wake_trigger_switches(module, hass, config_entry))
     async_add_entities(entities)
 
 
@@ -236,6 +237,46 @@ def _panel_backlight_switches(module, hass, config_entry):
                 device.close()
             entities.append(
                 BusproPanelBacklightSwitch(
+                    hass,
+                    device,
+                    channel[CONF_OBJECT_ID],
+                    channel[CONF_UNIQUE_ID],
+                    device_info=info,
+                    module=module,
+                    channel_enabled=channel_enabled,
+                )
+            )
+    return entities
+
+
+def _panel_wake_trigger_switches(module, hass, config_entry):
+    """Wall panels' "touch that wakes the backlight also presses the
+    button" setting - a different opcode family entirely (ReadPanelAC's
+    sibling ReadPanelBehaviour, see pybuspro/devices/panel_wake_trigger.py),
+    confirmed via this installation's own panel family's Setup Tool code
+    path (EnviroPanel.cs), not fields.py's unrelated-model WAKE_UP."""
+    from .pybuspro.devices import PanelWakeTrigger
+
+    entity_registry = er.async_get(hass)
+    entities = []
+    for device_config in runtime_managed_devices(hass, config_entry):
+        if device_config.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_PANEL:
+            continue
+        address = tuple(int(part) for part in device_config["address"].split("."))
+        info = managed_device_info(device_config)
+        for channel in device_config[CONF_CHANNELS]:
+            if channel[CONF_CHANNEL_NUMBER] != "wake_trigger":
+                continue
+            channel_enabled, create = managed_channel_state(
+                entity_registry, "wake_trigger", channel
+            )
+            if not create:
+                continue
+            device = PanelWakeTrigger(module.hdl, address, channel[CONF_NAME])
+            if not channel_enabled:
+                device.close()
+            entities.append(
+                BusproPanelWakeTriggerSwitch(
                     hass,
                     device,
                     channel[CONF_OBJECT_ID],
@@ -389,6 +430,12 @@ class BusproPanelBacklightSwitch(BusproDeviceEntity, SwitchEntity):
             raise HomeAssistantError("Buspro channel is not configured")
         await self._device.control_value(False)
         self.async_write_ha_state()
+
+
+class BusproPanelWakeTriggerSwitch(BusproPanelBacklightSwitch):
+    """A wall panel's "touch that wakes the backlight also presses the
+    button" setting - same read_value/control_value/value shape as
+    backlight, different device class and opcode underneath."""
 
 
 # noinspection PyAbstractClass

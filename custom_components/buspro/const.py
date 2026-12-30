@@ -42,6 +42,12 @@ DEFAULT_CHANNEL_REVERSE = False
 # slider). Left unset (the default): no estimate, open/close/stop only,
 # exactly as before this existed.
 CONF_CHANNEL_TRAVEL_TIME = "travel_time_seconds"
+# Fan channels only. A dimmer-capable output wired to a fan motor that
+# doesn't actually tolerate/support variable speed - forces a plain on/off
+# fan entity (no percentage) for this one channel, overriding the model's
+# own `dimmable`. Left unset: the model's own dimmable flag applies,
+# exactly as before this existed.
+CONF_CHANNEL_DIMMABLE = "dimmable"
 # Splits one physical address's channels across several HA devices/areas; a
 # device-centric YAML entry omitting this belongs to the default device (the
 # whole address), keeping pre-existing Device Registry identity unchanged.

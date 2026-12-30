@@ -249,6 +249,25 @@ class DeviceRecordTest(unittest.TestCase):
         self.assertNotIn("reverse", channel)
         self.assertNotIn("travel_time_seconds", channel)
 
+    def test_fan_dimmable_override_pass_through(self):
+        record = device_record(
+            {
+                "address": "6.1",
+                "name": "Fans",
+                "model": "HDL Buspro Variable-speed Fan Output",
+                "device_type": "fan",
+                "channels": [
+                    {"number": 1, "name": "Main", "dimmable": False},
+                    {"number": 2, "name": "Other"},
+                ],
+            },
+            DEVICE_CATALOG,
+            LOGGER,
+        )
+        channels = _channels(record)
+        self.assertFalse(channels[1]["dimmable"])
+        self.assertNotIn("dimmable", channels[2])
+
     def test_capabilities_and_no_channel_list(self):
         record = device_record(
             {"address": "3.1", "name": "AC", "model": "HDL-M/HVAC8.1", "device_type": "ac"},

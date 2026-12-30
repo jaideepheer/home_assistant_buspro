@@ -18,6 +18,7 @@ from homeassistant.helpers.restore_state import (
 from .entity import BusproDeviceEntity
 from .helpers.entity import device_info_for_address
 from .const import (
+    CONF_CHANNEL_DIMMABLE,
     CONF_OBJECT_ID,
     CONF_UNIQUE_ID,
     CONF_CHANNELS,
@@ -48,7 +49,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
             continue
         address = tuple(int(part) for part in device_config["address"].split("."))
         info = managed_device_info(device_config)
-        dimmable = DEVICE_CATALOG[device_config["model"]].dimmable
+        model_dimmable = DEVICE_CATALOG[device_config["model"]].dimmable
         for channel in device_config[CONF_CHANNELS]:
             channel_enabled, create = managed_channel_state(
                 entity_registry, "fan", channel
@@ -64,6 +65,10 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
             if not channel_enabled:
                 # A disabled entity is never added, so nothing would close it.
                 device.close()
+            # A channel on an otherwise-dimmable model can be forced to
+            # plain on/off, when the load wired to it doesn't actually
+            # support variable speed (see CONF_CHANNEL_DIMMABLE).
+            dimmable = channel.get(CONF_CHANNEL_DIMMABLE, model_dimmable)
             entities.append(
                 BusproFan(
                     hass,
