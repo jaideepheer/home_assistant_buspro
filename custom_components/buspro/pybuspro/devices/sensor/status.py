@@ -129,7 +129,15 @@ class Sensor(Device):
             self._mark_updated(*_JOINT_READ_FIELDS, HUMIDITY_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusResponse:
-            self._current_temperature = telegram.payload[0]
+            # Same frame layout as ReadSensorStatusResponse above, minus its
+            # leading success/fail byte - the same device, same encoding,
+            # just sent unsolicited instead of in reply to a poll. Applying
+            # the identical -20 offset here: left unsubtracted since the
+            # fork's first commit, this made every broadcast show 20C high
+            # (e.g. raw 33 -> incorrectly displayed as 33C instead of the
+            # correct 13C), confirmed live against a known-correct room
+            # temperature.
+            self._current_temperature = telegram.payload[0] - 20
             brightness_high = telegram.payload[1]
             brightness_low = telegram.payload[2]
             self._motion_sensor = telegram.payload[3]
@@ -140,7 +148,9 @@ class Sensor(Device):
             self._mark_updated(*_JOINT_READ_FIELDS)
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusAutoResponse:
-            self._current_temperature = telegram.payload[0]
+            # Same fix as BroadcastSensorStatusResponse above - identical
+            # frame layout, same missing offset.
+            self._current_temperature = telegram.payload[0] - 20
 
             brightness_high = telegram.payload[1]
             brightness_low = telegram.payload[2]

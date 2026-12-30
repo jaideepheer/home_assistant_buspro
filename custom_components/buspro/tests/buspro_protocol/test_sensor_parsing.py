@@ -231,17 +231,20 @@ class TestReadSensorsInOneStatusResponse(unittest.TestCase):
 
 class TestBroadcastSensorStatusResponse(unittest.TestCase):
     """Opcode 0x1644 — unsolicited broadcast from the sensor bus.
-    Temperature is at payload[0] (no offset). Brightness at payload[1:3].
+    Temperature is at payload[0], same -20 offset as the sibling
+    ReadSensorStatusResponse/ReadSensorsInOneStatusResponse frames (same
+    device, same encoding, just sent unsolicited). Brightness at
+    payload[1:3].
     """
 
     def _telegram(self, payload):
         return _telegram(OperateCode.BroadcastSensorStatusResponse, payload)
 
-    def test_temperature_at_payload_0(self):
+    def test_temperature_at_payload_0_minus_20(self):
         sensor = _make_sensor()
         # payload: [temp, bri_hi, bri_lo, motion, sonic, dc1, dc2]
         sensor._handle_telegram(self._telegram([21, 0, 0, 0, 0, 0, 0]))
-        self.assertEqual(sensor.temperature, 21)
+        self.assertEqual(sensor.temperature, 1)
 
     def test_brightness_two_byte_big_endian(self):
         sensor = _make_sensor()
@@ -276,15 +279,15 @@ class TestBroadcastSensorStatusResponse(unittest.TestCase):
 
 
 class TestBroadcastSensorStatusAutoResponse(unittest.TestCase):
-    """Opcode 0x1647 — same payload layout as 0x1644."""
+    """Opcode 0x1647 — same payload layout and -20 offset as 0x1644."""
 
     def _telegram(self, payload):
         return _telegram(OperateCode.BroadcastSensorStatusAutoResponse, payload)
 
-    def test_temperature_parsed(self):
+    def test_temperature_parsed_minus_20(self):
         sensor = _make_sensor()
         sensor._handle_telegram(self._telegram([18, 0, 0, 0, 0, 0, 0]))
-        self.assertEqual(sensor.temperature, 18)
+        self.assertEqual(sensor.temperature, -2)
 
     def test_brightness_parsed(self):
         sensor = _make_sensor()
