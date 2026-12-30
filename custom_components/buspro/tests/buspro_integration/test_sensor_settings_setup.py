@@ -319,6 +319,30 @@ class SensorSettingsSetupTest(unittest.TestCase):
         asyncio.run(relay_1_mode.async_turn_on())
         settings.write.assert_awaited_once_with("relay_1_mode_12in1", True)
 
+    def test_poll_interval_number_names_differ_per_channel(self):
+        # A device with more than one pollable channel (illuminance and
+        # motion both opt into the active-poll fallback) must not create
+        # two entities both named the plain "Poll interval" - confirmed
+        # live this session that HA then shows them identically and a
+        # user can't tell which is which.
+        illuminance = self.number.BusproPollIntervalNumber(
+            MagicMock(), "u1", {}, self.module, name="Illuminance poll interval"
+        )
+        motion = self.number.BusproPollIntervalNumber(
+            MagicMock(), "u2", {}, self.module, name="Motion poll interval"
+        )
+        self.assertNotEqual(illuminance._attr_name, motion._attr_name)
+        self.assertEqual(illuminance._attr_name, "Illuminance poll interval")
+        self.assertEqual(motion._attr_name, "Motion poll interval")
+
+    def test_poll_interval_number_defaults_to_the_plain_name(self):
+        # Backward compatible default for any other caller that doesn't
+        # pass name= - matches this entity's original, single-channel use.
+        entity = self.number.BusproPollIntervalNumber(
+            MagicMock(), "u3", {}, self.module
+        )
+        self.assertEqual(entity._attr_name, "Poll interval")
+
 
 if __name__ == "__main__":
     unittest.main()

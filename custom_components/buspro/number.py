@@ -232,6 +232,12 @@ def _poll_interval_numbers(module, hass, config_entry):
                     f"{channel[CONF_UNIQUE_ID]}-poll_interval",
                     info,
                     module,
+                    # A device with more than one pollable channel (e.g. a
+                    # 12in1 multisensor's illuminance and motion both opt
+                    # in) would otherwise create two entities both named
+                    # the plain "Poll interval", indistinguishable in the
+                    # UI - live-confirmed confusing this session.
+                    name=f"{sensor_type.capitalize()} poll interval",
                 )
             )
     return entities
@@ -254,10 +260,10 @@ class BusproPollIntervalNumber(NumberEntity):
     _attr_native_step = 1
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
 
-    def __init__(self, override, unique_id, device_info, module):
+    def __init__(self, override, unique_id, device_info, module, name="Poll interval"):
         self._override = override
         self._module = module
-        self._attr_name = "Poll interval"
+        self._attr_name = name
         self._attr_unique_id = unique_id
         self._attr_device_info = device_info
 
