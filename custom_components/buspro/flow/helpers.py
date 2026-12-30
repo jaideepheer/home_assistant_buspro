@@ -15,6 +15,7 @@ from ..const import (
     CONF_CHANNELS,
     CONF_DEVICE_TYPE,
     CONF_STATE_RECONCILE_INTERVAL,
+    MIN_STATE_RECONCILE_INTERVAL_SECONDS,
     DEVICE_TYPE_AC,
     DEVICE_TYPE_COVER,
     DEVICE_TYPE_DIMMER,
@@ -242,7 +243,7 @@ def gateway_schema(
             vol.Optional(
                 CONF_STATE_RECONCILE_INTERVAL, default=default_reconcile_interval
             )
-        ] = cv.positive_int
+        ] = vol.All(cv.positive_int, vol.Range(min=MIN_STATE_RECONCILE_INTERVAL_SECONDS))
     return vol.Schema(schema)
 
 

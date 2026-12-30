@@ -118,3 +118,10 @@ DEFAULT_AC_MAX_TEMP = 30
 # fallback used until the user sets (or before they ever set) their own value.
 CONF_STATE_RECONCILE_INTERVAL = "state_reconcile_interval"
 DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS = 3600
+# A status-read telegram is sent to every reconciled channel each time this
+# fires; an installation with many channels would flood the bus if a user
+# set this too low. STARTUP_READ_RETRY_DELAYS (pybuspro/devices/device.py)
+# already spaces a single channel's own startup retries no closer than 5s
+# apart and no further than 60s; 30s keeps the periodic safety-net no faster
+# than that per-channel cadence while still being a real floor.
+MIN_STATE_RECONCILE_INTERVAL_SECONDS = 30
