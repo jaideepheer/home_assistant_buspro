@@ -250,6 +250,11 @@ class SensorSettingsSetupTest(unittest.TestCase):
                 "buspro-2.13-settings-temperature_sensor_12in1",
                 "buspro-2.13-settings-illuminance_sensor_12in1",
                 "buspro-2.13-settings-pir_sensor_12in1",
+                # pir_led/status_led: shared INDICATOR_BLOCK opcode with
+                # the sensors_in_one family, live-confirmed working on
+                # this exact model (see catalog/sensor.py's comment).
+                "buspro-2.13-settings-pir_led",
+                "buspro-2.13-settings-status_led",
             },
         )
         # ultrasonic/dry contact/UV switch/logic condition stay unexposed:

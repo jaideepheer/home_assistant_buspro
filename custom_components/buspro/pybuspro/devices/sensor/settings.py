@@ -19,7 +19,10 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     "Sensor broadcast enable".
 
 ``indicator`` (0xDB3E/0xDB3C, 3 bytes)
-    ``02, PIR LED, working status LED``.
+    ``02, PIR LED, working status LED``. Shared verbatim with the 12in1
+    family too (frm12in1.cs's own LED checklist reads this same opcode) -
+    live capture against a 12in1 device (100.240) confirmed the identical
+    3-byte shape, so no separate 12in1 block was needed here.
 
 ``constant_lighting`` (0x16A9/0x16AB, 9 bytes)
     ``b0`` enable, ``b1..b2`` target lux (big endian), ``b4`` KP %,
@@ -33,16 +36,20 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     block has no confirmed write-ack opcode and what ``write()`` does
     about that.
 
-``enable_12in1`` (0x165E/0x1660, 7 bytes)
+``enable_12in1`` (0x165E/0x1660, 7 bytes read, 9 bytes written)
     The 12in1 sensor family's own "Enable sensors" block - the 12in1
     counterpart of ``enable`` above, different opcode and byte layout
-    (PIR is index 2 here, not index 5). See ``FIELDS`` and enums.py. 7,
-    not the 9 the decompiled Sensor_12in1.cs's ``EnableSensors`` array
-    implied: live capture against two real devices (100.240, 100.129)
-    both answered with exactly ``[success, d0..d6]`` - indices 7 (UV
-    switch 2) and 8 (logic condition) never come back on the wire, same
-    "decompiled source overstates the real length" pattern as ``enable``
-    and ``compensation_12in1`` above.
+    (PIR is index 2 here, not index 5). See ``FIELDS`` and enums.py. The
+    READ length is 7, not the 9 the decompiled Sensor_12in1.cs's
+    ``EnableSensors`` array implied: live capture against two real
+    devices (100.240, 100.129) both answered with exactly
+    ``[success, d0..d6]`` - indices 7 (UV switch 2) and 8 (logic
+    condition) never come back on the wire, same "decompiled source
+    overstates the real length" pattern as ``enable`` and
+    ``compensation_12in1`` above. The WRITE length is still 9, though:
+    Sensor_12in1.cs's own write path sends the full array regardless -
+    see ``WRITE_PAD_LENGTH`` below for how ``build_write_payload`` zero-
+    pads the two bytes a write can't otherwise supply a real value for.
 
 The other blocks round-trip unchanged, so a write
 echoes the block that was read with only the edited byte changed.
@@ -189,6 +196,20 @@ BLOCKS = {
 # Bytes 6..11 and 13 of the PIR block exactly as the Setup Tool writes them.
 SETUP_TOOL_WRITE_BYTES = {6: 0x02, 7: 0x05, 8: 0x02, 9: 0x02, 10: 0x02, 11: 0x00}
 FLAG_INDEX = 13
+
+# Blocks whose WRITE payload the Setup Tool sends longer than what its own
+# READ ever gives back - the mirror image of PIR_BLOCK's
+# SETUP_TOOL_WRITE_BYTES above. Sensor_12in1.cs's write path sends the
+# full 9-byte EnableSensors array (`numArray4 = new byte[9]`,
+# `AddBufToSndList(numArray4, 5728, ...)`) even though the read response
+# is only ever 7 bytes (see ENABLE_12IN1_BLOCK's own comment) - so a write
+# built from the 7 bytes we actually track must still be padded out to 9
+# to match, rather than silently sending a short packet the real device
+# write handler has never been confirmed to tolerate. Zero-padded (not a
+# guessed real value) since neither of the two padding bytes (UV switch 2,
+# logic condition) has a live-confirmed value or an exposed entity to
+# write one from.
+WRITE_PAD_LENGTH = {ENABLE_12IN1_BLOCK: 9}
 
 TEMPERATURE_COMPENSATION = "temperature_compensation"
 ILLUMINANCE_COMPENSATION = "illuminance_compensation"
@@ -397,6 +418,9 @@ class SensorSettings(SettingsDevice):
             if not 0 <= value <= 100:
                 raise ValueError(f"{value} is out of range 0..100")
             data[index] = value
+        pad_length = WRITE_PAD_LENGTH.get(block)
+        if pad_length is not None and len(data) < pad_length:
+            data.extend([0] * (pad_length - len(data)))
         return data
 
     async def write(self, field, value):

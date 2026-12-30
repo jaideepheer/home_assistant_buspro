@@ -86,12 +86,23 @@ SENSOR_MODELS = {
         # UV switch/logic condition have no live confirmation they exist
         # on this unit and stay unexposed, same conservative rule as the
         # generic "HDL Buspro Multisensor" entry below.
+        #
+        # pir_led/status_led: this model's own Setup Tool UI
+        # (frm12in1.cs's checklistLED) reads LED state via opcode 56126
+        # decimal = 0xDB3E - the *same* opcode as INDICATOR_BLOCK below,
+        # already implemented for the sensors_in_one family. Live capture
+        # against this exact device (100.240) confirmed it answers with
+        # the identical 3-byte shape ([0x02, pir_led, status_led]) - so
+        # this is the same block/opcode shared across both families, not
+        # a new one; only the catalog wiring was missing.
         sensor_settings={
             "temperature_compensation_12in1": (-10, 10),
             "switches": (
                 "temperature_sensor_12in1",
                 "illuminance_sensor_12in1",
                 "pir_sensor_12in1",
+                "pir_led",
+                "status_led",
             ),
         },
     ),

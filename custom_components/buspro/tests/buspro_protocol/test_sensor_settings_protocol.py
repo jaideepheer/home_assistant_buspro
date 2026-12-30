@@ -499,7 +499,8 @@ class Enable12in1Test(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertTrue(result)
         self.assertTrue(self.settings.value(PIR_SENSOR_12IN1))
-        codes = [t.operate_code for t in self.bus.network_interface.telegrams]
+        telegrams = self.bus.network_interface.telegrams
+        codes = [t.operate_code for t in telegrams]
         self.assertEqual(
             codes,
             [
@@ -507,6 +508,13 @@ class Enable12in1Test(unittest.IsolatedAsyncioTestCase):
                 OperateCode.ReadSensor12in1Enable,
             ],
         )
+        # Sensor_12in1.cs's own write path always sends the full 9-byte
+        # EnableSensors array (see WRITE_PAD_LENGTH in settings.py) even
+        # though the read-back is only ever 7 - a short write here would
+        # be sending something the real device write handler has never
+        # been confirmed to tolerate.
+        self.assertEqual(len(telegrams[0].payload), 9)
+        self.assertEqual(list(telegrams[0].payload)[7:], [0, 0])
 
 
 if __name__ == "__main__":
