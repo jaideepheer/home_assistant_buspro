@@ -13,6 +13,7 @@ from .fields import (
     BUTTON_MODES,
     BUTTON_MODES_BLOCK,
     BYTE_LIMITS,
+    BYTE_RANGES,
     COLOR,
     COMPENSATION_OFFSET,
     COMPENSATION_RANGE,
@@ -45,6 +46,8 @@ from .fields import (
     indicator_on_color_field,
 )
 from .targets import (
+    NAME_ENCODING,
+    NAME_LENGTH,
     TARGET_TYPE_SINGLE_CHANNEL,
     decode_button_name,
     decode_target,
@@ -92,6 +95,7 @@ class PanelSettings(SettingsDevice):
         self._button_targets = {}
         self._target_replies = {}
         self._target_write_acks = {}
+        self._name_write_acks = {}
         self._closed = False
         self._by_read_response = {
             b.read_response: name
@@ -125,6 +129,16 @@ class PanelSettings(SettingsDevice):
             if len(payload) >= 2 and 1 <= payload[0] <= self._button_count:
                 self._button_names[payload[0]] = decode_button_name(payload[1:])
                 self._on_confirmed_update()
+            return
+        if code == OperateCode.WritePanelButtonNameResponse:
+            # Ack shape unconfirmed against a live capture (HDLButton.cs's
+            # ModifyButtonRemark has no documented response); assumed to
+            # echo the button id, like every other per-item write in this
+            # opcode family (WritePanelButtonTarget, WritePanelIndicator).
+            if payload:
+                ack = self._name_write_acks.get(payload[0])
+                if ack is not None and not ack.done():
+                    ack.set_result(True)
             return
         if code == OperateCode.WritePanelButtonTargetResponse:
             if len(payload) >= 2:
@@ -192,6 +206,37 @@ class PanelSettings(SettingsDevice):
 
     def button_name(self, button):
         return self._button_names.get(button)
+
+    async def set_button_name(self, button, name):
+        """Write ``button``'s name (truncated/zero-padded to 20 bytes).
+
+        No ``PanelBeginWrite`` prelude - HDLButton.cs's ModifyButtonRemark
+        sends this write directly, unlike target/mode writes. Returns True
+        once the panel acknowledged it.
+        """
+        encoded = name.encode(NAME_ENCODING, errors="replace")[:NAME_LENGTH]
+        padded = list(encoded) + [0] * (NAME_LENGTH - len(encoded))
+        ack = asyncio.get_running_loop().create_future()
+        self._name_write_acks[button] = ack
+        try:
+            await self._send(OperateCode.WritePanelButtonName, [button, *padded])
+            success = await asyncio.wait_for(ack, _WRITE_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            _LOGGER.warning(
+                "No reply from %s to button %s name write",
+                self._device_address,
+                button,
+            )
+            return False
+        finally:
+            self._name_write_acks.pop(button, None)
+        if success:
+            # Reflect what was actually sent (after truncation/encoding),
+            # not the caller's original string.
+            self._button_names[button] = decode_button_name(padded)
+            self._on_optimistic_update()
+            await self._send(OperateCode.ReadPanelButtonName, [button])
+        return success
 
     def button_mode(self, button):
         """Mode code of ``button`` (see ``BUTTON_MODES``); None until read."""
@@ -515,9 +560,12 @@ class PanelSettings(SettingsDevice):
             data[index : index + 3] = color
         else:
             value = int(round(value))
-            maximum = 100 if kind == PERCENT else BYTE_LIMITS.get(field, 0xFF)
-            if not 0 <= value <= maximum:
-                raise ValueError(f"{value} is out of range 0..{maximum}")
+            low, high = BYTE_RANGES.get(
+                field,
+                (0, 100 if kind == PERCENT else BYTE_LIMITS.get(field, 0xFF)),
+            )
+            if not low <= value <= high:
+                raise ValueError(f"{value} is out of range {low}..{high}")
             data[index] = value
         length = self._definitions[block].write_length
         return (data + [0] * length)[:length]

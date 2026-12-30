@@ -22,7 +22,7 @@ BLOCKS = {
         OperateCode.ReadPanelLevelsResponse,
         OperateCode.WritePanelLevels,
         OperateCode.WritePanelLevelsResponse,
-        3,
+        1,
         False,
         3,
     ),
@@ -73,17 +73,16 @@ _INDICATOR = _Block(
     8,
 )
 
-OFF_BRIGHTNESS = "off_brightness"
-ON_BRIGHTNESS = "on_brightness"
-LOCK = "lock"
 BACKLIGHT_BRIGHTNESS = "backlight_brightness"
+STANDBY_LEVEL = "standby_level"
+STANDBY_RETURN_DELAY = "standby_return_delay"
+SOUND_ENABLE = "sound_enable"
 WAKE_UP = "wake_up"
 ECO_INDICATOR_BRIGHTNESS = "eco_indicator_brightness"
 PROXIMITY_SENSING = "proximity_sensing"
 PROXIMITY_SENSITIVITY = "proximity_sensitivity"
 MIN_DIMMING_BRIGHTNESS = "min_dimming_brightness"
 LONG_PRESS = "long_press"
-DOUBLE_CLICK = "double_click"
 BROADCAST_TEMPERATURE = "broadcast_temperature"
 BROADCAST_SUBNET = "broadcast_subnet"
 BROADCAST_DEVICE = "broadcast_device"
@@ -108,20 +107,21 @@ ECO_DISABLED = 0x64
 ECO_DELAY_RANGE = (10, 99)
 COMPENSATION_RANGE = (-8, 8)
 COMPENSATION_OFFSET = 10
+# Setup Tool's "Delay (20S--150S):" (groupBox7, tbDelay) for STANDBY_RETURN_DELAY.
+STANDBY_RETURN_DELAY_RANGE = (20, 150)
 
 # field -> (block, byte index, kind)
 FIELDS = {
-    OFF_BRIGHTNESS: (LEVELS_BLOCK, 0, PERCENT),
-    ON_BRIGHTNESS: (LEVELS_BLOCK, 1, PERCENT),
-    LOCK: (LEVELS_BLOCK, 2, FLAG),
-    BACKLIGHT_BRIGHTNESS: (BEHAVIOUR_BLOCK, 1, BYTE),
+    BACKLIGHT_BRIGHTNESS: (LEVELS_BLOCK, 0, PERCENT),
+    STANDBY_LEVEL: (BEHAVIOUR_BLOCK, 1, PERCENT),
+    STANDBY_RETURN_DELAY: (BEHAVIOUR_BLOCK, 3, BYTE),
+    SOUND_ENABLE: (BEHAVIOUR_BLOCK, 4, FLAG),
     WAKE_UP: (BEHAVIOUR_BLOCK, 5, FLAG),
     ECO_INDICATOR_BRIGHTNESS: (BEHAVIOUR_BLOCK, 6, PERCENT),
     PROXIMITY_SENSING: (BEHAVIOUR_BLOCK, 8, FLAG),
     PROXIMITY_SENSITIVITY: (BEHAVIOUR_BLOCK, 9, PERCENT),
-    MIN_DIMMING_BRIGHTNESS: (PRESS_TIMES_BLOCK, 1, PERCENT),
-    LONG_PRESS: (PRESS_TIMES_BLOCK, 3, TENTHS),
-    DOUBLE_CLICK: (PRESS_TIMES_BLOCK, 5, TENTHS),
+    MIN_DIMMING_BRIGHTNESS: (PRESS_TIMES_BLOCK, 2, PERCENT),
+    LONG_PRESS: (PRESS_TIMES_BLOCK, 4, TENTHS),
     BROADCAST_TEMPERATURE: (TEMPERATURE_BLOCK, 0, FLAG),
     BROADCAST_SUBNET: (TEMPERATURE_BLOCK, 1, BYTE),
     BROADCAST_DEVICE: (TEMPERATURE_BLOCK, 2, BYTE),
@@ -130,8 +130,11 @@ FIELDS = {
     ECO_DELAY: (BEHAVIOUR_BLOCK, 0, ECO),
 }
 
-# Maximum value a BYTE field may take.
-BYTE_LIMITS = {BACKLIGHT_BRIGHTNESS: 10, BROADCAST_SUBNET: 254, BROADCAST_DEVICE: 254}
+# Maximum value a BYTE field may take (fields with a non-zero minimum are in
+# BYTE_RANGES instead).
+BYTE_LIMITS = {BROADCAST_SUBNET: 254, BROADCAST_DEVICE: 254}
+# (min, max) for BYTE fields whose minimum is not 0.
+BYTE_RANGES = {STANDBY_RETURN_DELAY: STANDBY_RETURN_DELAY_RANGE}
 
 # Indicator RGB mode, byte 1 of the indicator block.
 RGB_MODES = {0: "no_action", 1: "flash_once", 2: "last_status"}

@@ -293,6 +293,11 @@ class OperateCode(Enum):
     ReadPanelButtonTargetResponse = b'\xE0\x01'
     ReadPanelButtonName = b'\xE0\x04'
     ReadPanelButtonNameResponse = b'\xE0\x05'
+    # HDLButton.cs's ModifyButtonRemark (decimal 57350), the "else" branch
+    # (device type 160 is neither EnviroNewPanelDeviceTypeList, an IP
+    # module nor a wireless receiver) - request is [button, name x 20].
+    WritePanelButtonName = b'\xE0\x06'
+    WritePanelButtonNameResponse = b'\xE0\x07'
     PanelBeginWrite = b'\x35\x4D'
     PanelBeginWriteResponse = b'\x35\x4E'
     ReadGraniteSensor = b'\xE4\x40'  # response: BroadcastLuminanceResponse (0xE441)

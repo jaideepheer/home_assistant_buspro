@@ -1,8 +1,9 @@
-"""Text entities for the button targets of HDL Buspro smart panels.
+"""Text entities for the button names and targets of HDL Buspro smart panels.
 
-One text entity per button (and a second one for the second action of the
-two-action modes) holds the whole target list as ``subnet.device:channel`` in
-a comma separated list, optionally ``=level`` (default 100 == ON), for example
+One text entity per button holds its name (``WritePanelButtonName``); one per
+button (and a second one for the second action of the two-action modes)
+holds the whole target list as ``subnet.device:channel`` in a comma separated
+list, optionally ``=level`` (default 100 == ON), for example
 ``2.5:4, 2.5:5=50``. Editing it rewrites the slots that changed, the same as
 HDL Buspro Setup Tool's Button setting tab.
 """
@@ -20,6 +21,7 @@ from .pybuspro.devices.panel import (
     FIRST_ACTION,
     MAX_MODE_BUTTONS,
     MODE_ACTIONS,
+    NAME_LENGTH,
     SECOND_ACTION,
     format_target,
     parse_targets,
@@ -31,6 +33,7 @@ MAX_TEXT_LENGTH = 255  # Home Assistant's limit for a text state
 async def async_setup_entry(hass, config_entry, async_add_entities):
     module = hass.data[DATA_BUSPRO_CONFIG]["entry_modules"][config_entry.entry_id]
     entities = panel_target_entities(module, hass, config_entry)
+    entities.extend(panel_button_name_entities(module, hass, config_entry))
     entities.extend(granite_text_entities(module, hass, config_entry))
     async_add_entities(entities)
 
@@ -52,6 +55,23 @@ def panel_target_entities(module, hass, config_entry):
                         settings, address, button, action, device_info, module
                     )
                 )
+    return entities
+
+
+def panel_button_name_entities(module, hass, config_entry):
+    entities = []
+    for address, (spec, device_info) in panel_settings_definitions(
+        hass, config_entry
+    ).items():
+        settings = module.get_panel_settings(
+            parse_device_address(address), button_count=spec["button_count"]
+        )
+        for button in range(1, spec["button_count"] + 1):
+            entities.append(
+                BusproPanelButtonNameText(
+                    settings, address, button, device_info, module
+                )
+            )
     return entities
 
 
@@ -200,3 +220,57 @@ class BusproPanelTargetsText(TextEntity):
             raise HomeAssistantError(str(err)) from err
         if not ok:
             raise HomeAssistantError("The panel did not confirm the change")
+
+
+class BusproPanelButtonNameText(TextEntity):
+    """One button's name, as shown by its own label on the panel."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_mode = TextMode.TEXT
+    _attr_native_min = 0
+    _attr_native_max = NAME_LENGTH
+
+    def __init__(self, settings, address, button, device_info, module):
+        self._settings = settings
+        self._button = button
+        self._module = module
+        self._device_update_cb = None
+        self._attr_name = f"Button {button} name"
+        self._attr_unique_id = f"buspro-{address}-settings-button_{button}_name"
+        self._attr_device_info = device_info
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+
+        async def _updated(_device):
+            self.async_write_ha_state()
+
+        self._device_update_cb = _updated
+        self._settings.register_device_updated_cb(_updated)
+
+    async def async_will_remove_from_hass(self):
+        if self._device_update_cb is not None:
+            self._settings.unregister_device_updated_cb(self._device_update_cb)
+            self._device_update_cb = None
+        await super().async_will_remove_from_hass()
+
+    @property
+    def available(self):
+        return (
+            bool(self._module.connected)
+            and self._settings.button_name(self._button) is not None
+        )
+
+    @property
+    def native_value(self):
+        return self._settings.button_name(self._button)
+
+    async def async_set_value(self, value):
+        try:
+            ok = await self._settings.set_button_name(self._button, value)
+        except (ValueError, RuntimeError) as err:
+            raise HomeAssistantError(str(err)) from err
+        if not ok:
+            raise HomeAssistantError("The panel did not confirm the new name")

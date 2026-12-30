@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Several smart-panel configuration fields were decoded for the wrong
+  panel model.** `panel/fields.py`'s `LEVELS_BLOCK`/`BEHAVIOUR_BLOCK`/
+  `PRESS_TIMES_BLOCK` byte layout was reverse-engineered from an HDL-MP2B/
+  TILE.48 bus capture; confirmed against this installation's own panel
+  family's Setup Tool source (`EnviroPanel.cs`/`frmEnviro.cs`, device type
+  160/"DLP") that several fields were wrong for that hardware: `levels`
+  (0xE010) is a single "Backlight Brightness" byte, not an off/on
+  indicator brightness + lock triple (`off_brightness`/`on_brightness`/
+  `lock` removed - the panel's own lock is `PanelControl`'s separate live
+  `lock` field, on a different opcode); `behaviour`'s byte 1 is "Standby
+  Level" (`standby_level`), not backlight brightness (the single-byte
+  `levels` value is now `backlight_brightness` instead, kept separate
+  from `PanelControl`'s live `backlight_level` since it is not confirmed
+  to be the same persisted value); `press_times`'s `min_dimming_brightness`
+  and `long_press` were each one byte off, and `double_click` was removed
+  (that byte is a plain boolean display toggle on this hardware, not a
+  duration - writing it was silently accepted but never read back).
+
+### Added
+
+- **Smart-panel standby-return delay and key press beep.** Two more
+  `behaviour` block fields confirmed via `EnviroPanel.cs`:
+  `standby_return_delay` (20-150s) and `sound_enable`. The standby-return
+  *page* (a third, device-type-dependent encoded field) is not
+  implemented.
+- **Smart-panel button names are now writable.** `WritePanelButtonName`
+  (0xE006, confirmed via `HDLButton.cs`'s `ModifyButtonRemark`) joins the
+  already-read-only `ReadPanelButtonName`; exposed as an editable `text`
+  entity per button, alongside the existing read-only diagnostic sensor.
+
+### Fixed
+
 - **A 12in1/8in1 sensor module's temperature read 20 degrees too high.**
   Confirmed against HDL's own official "8in1"/"12in1" "Read status
   feedback" (0x1646) opcode documentation: the temperature byte is raw

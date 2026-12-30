@@ -1,7 +1,13 @@
 """Smart-panel configuration blocks (0xE010.., 0xE0E0.., 0xE0F8.., 0xE138.., 0x354B..).
 
 Byte strings are taken verbatim from an HDL Buspro Setup Tool capture of an
-HDL-MP2B/TILE.48 at 2.103.
+HDL-MP2B/TILE.48 at 2.103 - a different, unrelated panel model from this
+installation's own EnviroPanel/DLP family (device type 160). The capture is
+kept only as a source of plausible-looking raw bytes to exercise the decode
+logic; LEVELS/BEHAVIOUR/PRESS_TIMES's *field meanings* below (and so some
+of the expected values) are instead the ones confirmed against this
+installation's panel family's own Setup Tool source - see
+``pybuspro/devices/panel/__init__.py``.
 """
 
 import asyncio
@@ -22,17 +28,16 @@ from pybuspro.devices.panel import (  # noqa: E402
     BUTTON_MODES,
     button_mode_field,
     BROADCAST_TEMPERATURE,
-    DOUBLE_CLICK,
     ECO_DELAY,
     ECO_INDICATOR_BRIGHTNESS,
     ECO_MODE,
-    LOCK,
     LONG_PRESS,
     MIN_DIMMING_BRIGHTNESS,
-    OFF_BRIGHTNESS,
-    ON_BRIGHTNESS,
     PROXIMITY_SENSING,
     PROXIMITY_SENSITIVITY,
+    SOUND_ENABLE,
+    STANDBY_LEVEL,
+    STANDBY_RETURN_DELAY,
     WAKE_UP,
     FIRST_ACTION,
     PanelSettings,
@@ -49,7 +54,7 @@ from pybuspro.helpers.enums import OperateCode  # noqa: E402
 
 PANEL = (2, 103)
 
-LEVELS = [0x64, 0x64, 0x00]
+LEVELS = [0x64, 0x64, 0x00]  # only byte 0 is read on this hardware
 BEHAVIOUR = [0x64, 0x0A, 0x00, 0x14, 0x00, 0x00, 0x64, 0x00, 0x01, 0x64, 0x00]
 PRESS_TIMES = [0xF8, 0x00, 0x00, 0x00, 0x07, 0x00, 0x03]
 TEMPERATURE = [0x01, 0x02, 0xCA, 0x0A, 0x18]
@@ -130,17 +135,16 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
     async def test_read_responses_decode_capture(self):
         self._load()
         s = self.settings
-        self.assertEqual(s.value(OFF_BRIGHTNESS), 100)
-        self.assertEqual(s.value(ON_BRIGHTNESS), 100)
-        self.assertFalse(s.value(LOCK))
-        self.assertEqual(s.value(BACKLIGHT_BRIGHTNESS), 10)
+        self.assertEqual(s.value(BACKLIGHT_BRIGHTNESS), 100)
+        self.assertEqual(s.value(STANDBY_LEVEL), 10)
+        self.assertEqual(s.value(STANDBY_RETURN_DELAY), 20)
+        self.assertFalse(s.value(SOUND_ENABLE))
         self.assertFalse(s.value(WAKE_UP))
         self.assertEqual(s.value(ECO_INDICATOR_BRIGHTNESS), 100)
         self.assertTrue(s.value(PROXIMITY_SENSING))
         self.assertEqual(s.value(PROXIMITY_SENSITIVITY), 100)
         self.assertEqual(s.value(MIN_DIMMING_BRIGHTNESS), 0)
-        self.assertEqual(s.value(LONG_PRESS), 0.7)
-        self.assertEqual(s.value(DOUBLE_CLICK), 0.3)
+        self.assertEqual(s.value(LONG_PRESS), 0.0)
         self.assertTrue(s.value(BROADCAST_TEMPERATURE))
         self.assertEqual(s.value(BROADCAST_SUBNET), 2)
         self.assertEqual(s.value(BROADCAST_DEVICE), 202)
@@ -161,7 +165,7 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
         self.settings._telegram_received_cb(
             _telegram(OperateCode.ReadPanelIndicatorResponse, [0x03] + INDICATOR_1[1:])
         )
-        for field in (OFF_BRIGHTNESS, LONG_PRESS, WAKE_UP):
+        for field in (BACKLIGHT_BRIGHTNESS, LONG_PRESS, WAKE_UP):
             self.assertFalse(self.settings.loaded(field))
             self.assertIsNone(self.settings.value(field))
         self.assertFalse(self.settings.has_field(indicator_mode_field(3)))
@@ -169,30 +173,31 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
     async def test_write_payloads_match_setup_tool(self):
         self._load()
         build = self.settings.build_write_payload
-        # Each expected payload is a write observed in the capture.
-        self.assertEqual(build(OFF_BRIGHTNESS, 50), [0x32, 0x64, 0x00])
-        self.assertEqual(build(ON_BRIGHTNESS, 50), [0x64, 0x32, 0x00])
-        self.assertEqual(build(LOCK, True), [0x64, 0x64, 0x01])
+        # Levels: 1 byte read, 3 bytes written (two trailing zeros).
+        self.assertEqual(build(BACKLIGHT_BRIGHTNESS, 0), [0x00, 0x00, 0x00])
         self.assertEqual(
-            build(BACKLIGHT_BRIGHTNESS, 0),
+            build(STANDBY_LEVEL, 0),
             [0x64, 0x00, 0x00, 0x14, 0x00, 0x00, 0x64, 0x00, 0x01, 0x64, 0x00],
         )
         self.assertEqual(
             build(ECO_INDICATOR_BRIGHTNESS, 10),
             [0x64, 0x0A, 0x00, 0x14, 0x00, 0x00, 0x0A, 0x00, 0x01, 0x64, 0x00],
         )
+        self.assertEqual(build(STANDBY_RETURN_DELAY, 30)[3], 30)
+        self.assertEqual(build(SOUND_ENABLE, True)[4], 1)
         self.assertEqual(build(WAKE_UP, True)[5], 1)
         self.assertEqual(build(PROXIMITY_SENSING, False)[8], 0)
         self.assertEqual(build(PROXIMITY_SENSITIVITY, 50)[9], 0x32)
+        with self.assertRaises(ValueError):
+            build(STANDBY_RETURN_DELAY, 19)  # below the 20..150 range
+        with self.assertRaises(ValueError):
+            build(STANDBY_RETURN_DELAY, 151)
         # Press times: 6 bytes read, 8 bytes written (two trailing zeros).
         self.assertEqual(
-            build(LONG_PRESS, 0.3), [0, 0, 0, 0x03, 0, 0x03, 0, 0]
+            build(LONG_PRESS, 0.3), [0, 0, 0, 0x07, 0x03, 0x03, 0, 0]
         )
         self.assertEqual(
-            build(DOUBLE_CLICK, 0.5), [0, 0, 0, 0x07, 0, 0x05, 0, 0]
-        )
-        self.assertEqual(
-            build(MIN_DIMMING_BRIGHTNESS, 100), [0, 0x64, 0, 0x07, 0, 0x03, 0, 0]
+            build(MIN_DIMMING_BRIGHTNESS, 100), [0, 0, 0x64, 0x07, 0, 0x03, 0, 0]
         )
         # Broadcast: 5 bytes read, first 4 written; unknown byte 3 preserved.
         self.assertEqual(build(BROADCAST_TEMPERATURE, False), [0x00, 0x02, 0xCA, 0x0A])
@@ -289,8 +294,9 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
         self._load()
         build = self.settings.build_write_payload
         for field, value in (
-            (BACKLIGHT_BRIGHTNESS, 11),
-            (OFF_BRIGHTNESS, 101),
+            (BACKLIGHT_BRIGHTNESS, 101),
+            (STANDBY_LEVEL, 101),
+            (STANDBY_RETURN_DELAY, 19),
             (LONG_PRESS, 26.0),
             (BROADCAST_DEVICE, 255),
             (indicator_mode_field(1), 3),
@@ -302,24 +308,24 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_write_before_read_fails(self):
         with self.assertRaises(RuntimeError):
-            self.settings.build_write_payload(LOCK, True)
+            self.settings.build_write_payload(BACKLIGHT_BRIGHTNESS, 50)
 
     async def test_write_sends_prelude_then_block_and_applies_on_ack(self):
         self._load()
         result, sent = await self._write(
-            LOCK, True, OperateCode.WritePanelLevelsResponse, [0xF8]
+            BACKLIGHT_BRIGHTNESS, 50, OperateCode.WritePanelLevelsResponse, [0xF8]
         )
         self.assertTrue(result)
         self.assertEqual(
             sent,
             [
                 (OperateCode.PanelBeginWrite, [0, 0]),
-                (OperateCode.WritePanelLevels, [0x64, 0x64, 0x01]),
+                (OperateCode.WritePanelLevels, [0x32, 0x00, 0x00]),
                 # A confirmed write is read back.
                 (OperateCode.ReadPanelLevels, []),
             ],
         )
-        self.assertTrue(self.settings.value(LOCK))
+        self.assertEqual(self.settings.value(BACKLIGHT_BRIGHTNESS), 50)
 
     async def test_indicator_write_is_acknowledged_per_button(self):
         self._load()
@@ -344,10 +350,10 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
     async def test_failed_acknowledgement_leaves_value_unchanged(self):
         self._load()
         result, _sent = await self._write(
-            LOCK, True, OperateCode.WritePanelLevelsResponse, [0xF5]
+            BACKLIGHT_BRIGHTNESS, 50, OperateCode.WritePanelLevelsResponse, [0xF5]
         )
         self.assertFalse(result)
-        self.assertFalse(self.settings.value(LOCK))
+        self.assertEqual(self.settings.value(BACKLIGHT_BRIGHTNESS), 100)
 
     async def test_read_requests(self):
         await self.settings.read("levels")
@@ -406,6 +412,46 @@ class PanelButtonInfoTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.settings.button_name(1), "Люстра")
         self.assertEqual(self.settings.button_name(2), "Бра")
         self.assertIsNone(self.settings.button_name(3))
+
+    async def test_set_button_name_writes_and_reads_back(self):
+        sent = self.bus.network_interface.telegrams
+        task = asyncio.ensure_future(self.settings.set_button_name(1, "Люстра"))
+        for _ in range(50):
+            await asyncio.sleep(0)
+            if sent:
+                break
+        self.assertEqual(sent[0].operate_code, OperateCode.WritePanelButtonName)
+        self.assertEqual(list(sent[0].payload), NAME_1)
+        self.settings._telegram_received_cb(
+            _telegram(OperateCode.WritePanelButtonNameResponse, [1])
+        )
+        self.assertTrue(await task)
+        self.assertEqual(self.settings.button_name(1), "Люстра")
+        await asyncio.sleep(0)  # the ack is followed by a re-read
+        self.assertEqual(sent[-1].operate_code, OperateCode.ReadPanelButtonName)
+        self.assertEqual(list(sent[-1].payload), [1])
+
+    async def test_set_button_name_truncates_long_names(self):
+        task = asyncio.ensure_future(
+            self.settings.set_button_name(1, "x" * 25)
+        )
+        sent = self.bus.network_interface.telegrams
+        for _ in range(50):
+            await asyncio.sleep(0)
+            if sent:
+                break
+        self.assertEqual(list(sent[0].payload), [1] + [ord("x")] * 20)
+        self.settings._telegram_received_cb(
+            _telegram(OperateCode.WritePanelButtonNameResponse, [1])
+        )
+        self.assertTrue(await task)
+        self.assertEqual(self.settings.button_name(1), "x" * 20)
+
+    async def test_set_button_name_timeout_returns_false(self):
+        with unittest.mock.patch(
+            "pybuspro.devices.panel.settings._WRITE_TIMEOUT_SECONDS", 0.01
+        ):
+            self.assertFalse(await self.settings.set_button_name(1, "Бра"))
 
     async def test_read_button_info_walks_targets_until_unused(self):
         replies = {
