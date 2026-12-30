@@ -39,10 +39,10 @@ class Sensor(Device):
         self._call_read_current_status_of_sensor(run_from_init=True)
 
     def _mark_updated(self):
-        """Record that a status telegram arrived (stops the startup retry) and
-        tell entities to refresh."""
+        """Record that a status telegram arrived (stops the startup retry),
+        stamp bus-wide confirmation, and tell entities to refresh."""
         self._status_received = True
-        self._call_device_updated()
+        self._on_confirmed_update()
 
     def _telegram_received_cb(self, telegram):
         # Several branches index fixed payload offsets; a short/malformed frame

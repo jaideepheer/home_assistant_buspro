@@ -120,7 +120,7 @@ class ColorLight(Device):
             self._spawn(self.read_status())
         if updated:
             self._status_received = True
-            self._call_device_updated()
+            self._on_confirmed_update()
 
     async def _initial_read(self):
         await asyncio.sleep(startup_read_delay(self._device_address, base=5))

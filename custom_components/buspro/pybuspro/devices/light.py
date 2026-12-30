@@ -59,14 +59,14 @@ class Light(Device):
                 self._brightness = brightness
                 self._set_previous_brightness(self._brightness)
                 self._status_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
         elif telegram.operate_code == OperateCode.ReadStatusOfChannelsResponse:
             payload = telegram.payload
             if payload and self._channel <= payload[0] and self._channel < len(payload):
                 self._brightness = payload[self._channel]
                 self._set_previous_brightness(self._brightness)
                 self._status_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
         elif telegram.operate_code == OperateCode.SceneControlResponse:
             self._call_read_current_status_of_channels()
 

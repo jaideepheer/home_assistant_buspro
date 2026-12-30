@@ -233,16 +233,16 @@ class GraniteSettings(SettingsDevice):
                 return
             self._values[name] = data[: PARAMETERS[name].length]
             self._remember_eco_delay()
-            self._call_device_updated()
+            self._on_confirmed_update()
         elif code == OperateCode.BroadcastLuminanceResponse:
             # 0xE441 also carries other sensors' lux; only these two ids with
             # a zero sub-type are the panel's own readings.
             if len(payload) >= 3 and payload[:2] == [_HUMIDITY_ID, 0]:
                 self._humidity = None if payload[2] == 0xFF else payload[2]
-                self._call_device_updated()
+                self._on_confirmed_update()
             elif len(payload) >= 4 and payload[:2] == [_VOLTAGE_ID, 0]:
                 self._voltage = ((payload[2] << 8) | payload[3]) / 10
-                self._call_device_updated()
+                self._on_confirmed_update()
         elif code == OperateCode.WriteGraniteParameterResponse:
             name, _data = self._parameter_of(payload)
             if name is not None:
@@ -402,7 +402,7 @@ class GraniteSettings(SettingsDevice):
             stored = self._values[name]
             stored[: len(payload)] = payload
             self._remember_eco_delay()
-            self._call_device_updated()
+            self._on_optimistic_update()
             return True
 
     def close(self):

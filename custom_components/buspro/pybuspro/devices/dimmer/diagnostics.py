@@ -36,14 +36,14 @@ class DimmerDiagnostics(Device):
                 return
             self._minimum_brightness = payload[0]
             self._maximum_brightness = payload[1 : self._channel_count + 1]
-            self._call_device_updated()
+            self._on_confirmed_update()
         elif telegram.operate_code == OperateCode.ReadChannelLoadTypeResponse:
             if len(payload) < self._channel_count:
                 return
             self._load_types = payload[: self._channel_count]
-            self._call_device_updated()
+            self._on_confirmed_update()
         elif telegram.operate_code == OperateCode.IsDeviceOnlineResponse:
-            self._call_device_updated()
+            self._on_confirmed_update()
 
     async def _send_query(self, operate_code, payload=None):
         control = _GenericControl(self._buspro)
@@ -56,7 +56,7 @@ class DimmerDiagnostics(Device):
         """Refresh supported diagnostics with bounded bus traffic."""
         if self._last_online_response and time.monotonic() - self._last_online_response > 150:
             self._online = False
-            self._call_device_updated()
+            self._on_optimistic_update()
         await self._send_query(OperateCode.IsDeviceOnline)
         await asyncio.sleep(1)
         if self.read_limits:

@@ -63,7 +63,7 @@ class LogicControllerDiagnostics(Device):
 
         for callback in list(self._telegram_cbs):
             callback(telegram)
-        self._call_device_updated()
+        self._on_confirmed_update()
 
     async def _send_query(self, operate_code):
         control = _GenericControl(self._buspro)
@@ -77,7 +77,7 @@ class LogicControllerDiagnostics(Device):
         now = time.monotonic()
         if self._last_response and now - self._last_response > 150:
             self._online = False
-            self._call_device_updated()
+            self._on_confirmed_update()
         await self._send_query(OperateCode.IsDeviceOnline)
         if (
             self._last_firmware_query is None

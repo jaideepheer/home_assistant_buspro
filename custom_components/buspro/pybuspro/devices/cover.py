@@ -41,7 +41,7 @@ class Cover(Device):
             if len(telegram.payload) >= 2 and telegram.payload[0] == self._channel:
                 self._state = telegram.payload[1]
                 self._status_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
 
     async def open_cover(self):
         await self._send_command(self._channel, 2 if self._reverse else 1)

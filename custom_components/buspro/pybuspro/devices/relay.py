@@ -123,7 +123,7 @@ class RelayChannel(Device):
     def update_level(self, level):
         """Apply a level received by the physical module."""
         self._brightness = int(level)
-        self._call_device_updated()
+        self._on_confirmed_update()
 
     async def set_on(self):
         self._brightness = 100

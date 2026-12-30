@@ -21,6 +21,7 @@ from custom_components.buspro.entity import BusproDeviceEntity  # noqa: E402
 from custom_components.buspro.const import (  # noqa: E402
     DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
 )
+from custom_components.buspro.pybuspro.bus_state import BusState  # noqa: E402
 
 
 class _FakeEvent:
@@ -71,9 +72,10 @@ class _FakeHass:
 
 
 class _FakeDevice:
-    def __init__(self, address=(1, 2), channel=None):
+    def __init__(self, address=(1, 2), channel=None, bus_state=None):
         self._address = address
         self._channel = channel
+        self.bus_state = bus_state
         self.update_cbs = []
         self.closed = False
         self.read_status_calls = 0
@@ -190,6 +192,58 @@ class PeriodicPollTest(unittest.IsolatedAsyncioTestCase):
             # A second tick keeps refreshing (it is periodic, not one-shot).
             await action(None)
             self.assertEqual(device.read_status_calls, 3)
+
+    async def test_recurring_poll_skips_when_already_confirmed_fresh(self):
+        """A value already independently confirmed within the interval
+        (by a push, another entity's read, or anything else seen on the
+        bus - see pybuspro/bus_state.py) must not be re-polled - the whole
+        point of a reconcile *skip*, not just a reconcile."""
+        module = type("Module", (), {})()
+        module.state_reconcile_interval = timedelta(seconds=42)
+        bus_state = BusState()
+        device = _FakeDevice(bus_state=bus_state)
+        hass = _FakeHass()
+        entity = _FakeEntity(hass=hass, device=device, module=module)
+
+        fake_event = _FakeEvent()
+        with patch.dict(sys.modules, {"homeassistant.helpers.event": fake_event}):
+            entity._schedule_polling()
+            _hass, _delay, start_cb = fake_event.call_later_calls[0]
+            start_cb(None)
+            await hass.created_tasks[0]  # the immediate on-start reconcile
+            self.assertEqual(device.read_status_calls, 1)
+            _hass, action, _interval = fake_event.track_interval_calls[0]
+
+            # Freshly confirmed (e.g. by the immediate reconcile just above,
+            # or a push from elsewhere) - the recurring tick must skip.
+            bus_state.mark_confirmed(device.device_identifier)
+            await action(None)
+            self.assertEqual(device.read_status_calls, 1)
+
+            # No longer fresh - the next tick must poll for real again.
+            bus_state._confirmed.clear()
+            await action(None)
+            self.assertEqual(device.read_status_calls, 2)
+
+    async def test_recurring_poll_proceeds_with_no_bus_state(self):
+        """A device with no BusState (a test double, or one that never
+        wired it up) must poll every cycle, same as before this existed."""
+        module = type("Module", (), {})()
+        module.state_reconcile_interval = timedelta(seconds=42)
+        device = _FakeDevice(bus_state=None)
+        hass = _FakeHass()
+        entity = _FakeEntity(hass=hass, device=device, module=module)
+
+        fake_event = _FakeEvent()
+        with patch.dict(sys.modules, {"homeassistant.helpers.event": fake_event}):
+            entity._schedule_polling()
+            _hass, _delay, start_cb = fake_event.call_later_calls[0]
+            start_cb(None)
+            await hass.created_tasks[0]
+            _hass, action, _interval = fake_event.track_interval_calls[0]
+
+            await action(None)
+            self.assertEqual(device.read_status_calls, 2)
 
     async def test_stagger_never_exceeds_the_configured_interval(self):
         """A short user-configured interval (e.g. 60s) must not be

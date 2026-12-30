@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Shared bus-wide freshness tracking.** Every device now stamps a
+  gateway-shared registry (`pybuspro/bus_state.py`) whenever it decodes a
+  genuinely confirmed value - a real status read or broadcast, never an
+  optimistic echo of our own write - and the periodic reconcile poll
+  (`entity.py`) now skips a cycle for a channel already confirmed fresh
+  within the configured interval, by anything seen on the bus: a push
+  update, another entity's own read, a keypad press, a scene. Every
+  device class's `_call_device_updated()` call site now goes through one
+  of two explicitly-named entry points, `_on_confirmed_update()` or
+  `_on_optimistic_update()`, so which is which is part of the code, not
+  something to infer by reading each call site.
 - **Cover `reverse` and `travel_time_seconds`.** A curtain channel can now be
   set per device, in the options flow (on the device channels step) or with
   `reverse` / `travel_time_seconds` in device-centric YAML. `reverse` swaps

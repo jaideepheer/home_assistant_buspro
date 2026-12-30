@@ -124,7 +124,7 @@ class PanelSettings(SettingsDevice):
         if code == OperateCode.ReadPanelButtonNameResponse:
             if len(payload) >= 2 and 1 <= payload[0] <= self._button_count:
                 self._button_names[payload[0]] = decode_button_name(payload[1:])
-                self._call_device_updated()
+                self._on_confirmed_update()
             return
         if code == OperateCode.WritePanelButtonTargetResponse:
             if len(payload) >= 2:
@@ -143,7 +143,7 @@ class PanelSettings(SettingsDevice):
             name = self._indicator_name(payload)
             if name is not None and len(payload) >= _INDICATOR.length:
                 self._blocks[name] = payload[: _INDICATOR.length]
-                self._call_device_updated()
+                self._on_confirmed_update()
             return
         if code == _INDICATOR.write_response:
             name = self._indicator_name(payload)
@@ -163,7 +163,7 @@ class PanelSettings(SettingsDevice):
                 return
             self._blocks[name] = payload[start : start + block.length]
             self._remember_eco_delay()
-            self._call_device_updated()
+            self._on_confirmed_update()
             return
         name = self._by_write_response.get(code)
         if name is not None:
@@ -288,7 +288,7 @@ class PanelSettings(SettingsDevice):
                     break
             if complete:
                 self._button_targets[button] = targets
-                self._call_device_updated()
+                self._on_confirmed_update()
 
     def _action_targets(self, button, action):
         """The targets of one action of ``button`` as (first slot, targets)."""
@@ -564,7 +564,7 @@ class PanelSettings(SettingsDevice):
                     index : index + width
                 ]
                 self._remember_eco_delay()
-                self._call_device_updated()
+                self._on_optimistic_update()
                 if block == BUTTON_MODES_BLOCK:
                     # The mode decides the target limit and actions.
                     self._spawn(self.read_button_info([index + 1]))

@@ -242,7 +242,7 @@ class DimmerSettings(SettingsDevice):
 
     def _store(self, block, values):
         self._blocks[block] = list(values)
-        self._call_device_updated()
+        self._on_confirmed_update()
 
     async def read(self, block=None):
         """Read one block, or all of them."""
@@ -328,7 +328,7 @@ class DimmerSettings(SettingsDevice):
                 self._blocks[block][index] = payload[
                     index + (1 if block in _TYPED_BLOCKS else 0)
                 ]
-                self._call_device_updated()
+                self._on_optimistic_update()
             return success
 
     def close(self):

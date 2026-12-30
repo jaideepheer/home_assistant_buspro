@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[2]))
 
+from pybuspro.bus_state import BusState  # noqa: E402
 from pybuspro.devices.device import Device, read_until_answered, startup_read_delay  # noqa: E402
 
 
@@ -21,6 +22,7 @@ class _MockBuspro:
         self.loop = loop
         self.callbacks = []
         self.logger = _MockLogger()
+        self.bus_state = BusState()
 
     def register_telegram_received_device_cb(self, callback, address):
         self.callbacks.append(callback)
@@ -225,6 +227,52 @@ class ReadUntilAnsweredTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(device_module, "STARTUP_READ_RETRY_DELAYS", (0, 0)):
             await read_until_answered(send_read, lambda: False)
         self.assertEqual(len(calls), 2)
+
+
+class ConfirmedVsOptimisticUpdateTest(unittest.IsolatedAsyncioTestCase):
+    """_on_confirmed_update stamps BusState; _on_optimistic_update does not.
+
+    Both must still notify listeners exactly like the original
+    _call_device_updated, which they still call internally.
+    """
+
+    def _device(self):
+        return Device(_MockBuspro(asyncio.get_event_loop()), (1, 2), "test_device")
+
+    async def test_confirmed_update_stamps_bus_state_and_notifies(self):
+        device = self._device()
+        notified = []
+
+        async def on_updated(d):
+            notified.append(d)
+
+        device.register_device_updated_cb(on_updated)
+        self.assertIsNone(device.bus_state.confirmed_at(device.device_identifier))
+
+        device._on_confirmed_update()
+        await asyncio.sleep(0.01)
+
+        self.assertIsNotNone(device.bus_state.confirmed_at(device.device_identifier))
+        self.assertEqual(notified, [device])
+
+    async def test_optimistic_update_notifies_but_does_not_stamp(self):
+        device = self._device()
+        notified = []
+
+        async def on_updated(d):
+            notified.append(d)
+
+        device.register_device_updated_cb(on_updated)
+
+        device._on_optimistic_update()
+        await asyncio.sleep(0.01)
+
+        self.assertIsNone(device.bus_state.confirmed_at(device.device_identifier))
+        self.assertEqual(notified, [device])
+
+    async def test_default_device_identifier_is_the_plain_address(self):
+        device = self._device()
+        self.assertEqual(device.device_identifier, "(1, 2)")
 
 
 if __name__ == "__main__":

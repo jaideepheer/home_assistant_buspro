@@ -40,7 +40,7 @@ class UniversalSwitch(Device):
         if len(payload) >= 2 and payload[0] == self._switch_number:
             self._switch_status = int(payload[1])
             self._status_received = True
-            self._call_device_updated()
+            self._on_confirmed_update()
 
     async def set_on(self):
         await self._set(OnOff.ON)

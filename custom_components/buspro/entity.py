@@ -84,6 +84,20 @@ class BusproDeviceEntity:
         interval_seconds = max(1, int(self._polling_interval.total_seconds()))
         stagger = hash(str(self._device.device_identifier)) % interval_seconds
 
+        async def _reconcile_if_stale(*args):
+            # Skip this cycle if the device's own value was already
+            # independently confirmed within the interval - by a push
+            # update, another entity's read, or anything else seen on the
+            # bus (see pybuspro/core/bus_state.py). A poll this entity
+            # provoked itself already re-confirms through the same path,
+            # so this only ever skips redundant, not missing, reads.
+            bus_state = getattr(self._device, "bus_state", None)
+            if bus_state is not None and bus_state.is_confirmed_within(
+                self._device.device_identifier, interval_seconds
+            ):
+                return
+            await self.async_update(*args)
+
         @callback
         def _start_polling(_now):
             self._unsub_start_poll = None
@@ -93,10 +107,12 @@ class BusproDeviceEntity:
             # configured interval - up to twice the interval after a
             # restart, or after an options-flow reload that just changed
             # this very setting. Reconciling once right away closes that
-            # gap instead of making the user wait for it.
+            # gap instead of making the user wait for it - always, not
+            # debounced, since nothing has necessarily confirmed this
+            # entity yet at the moment it starts polling.
             self._hass.async_create_task(self.async_update())
             self._unsub_poll_interval = event.async_track_time_interval(
-                self._hass, self.async_update, self._polling_interval
+                self._hass, _reconcile_if_stale, self._polling_interval
             )
 
         self._unsub_start_poll = event.async_call_later(

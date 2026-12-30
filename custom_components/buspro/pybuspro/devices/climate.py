@@ -90,22 +90,22 @@ class Climate(Device):
             if command == PanelACCommand.STATUS.value:
                 self._status = value
                 self._status_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
             elif command == PanelACCommand.MODE.value:
                 self._mode = value
                 self._status_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
             elif command == PanelACCommand.TEMPERATURE.value:
                 self._current_temperature = value
                 self._normal_temperature = value
                 self._temperature_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
             if len(telegram.payload) >= 2:
                 self._current_temperature = telegram.payload[1]
                 self._temperature_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
 
     async def _read_panel_ac_field(self, field: PanelACCommand) -> None:
         req = _ReadPanelAC(self._buspro)
@@ -194,9 +194,8 @@ class Climate(Device):
     def target_temperature(self):
         return self._normal_temperature
 
-    @property
-    def device_identifier(self):
-        return f"{self._device_address}"
+    # device_identifier: inherits Device's default (str(self._device_address)) -
+    # same value this override used to return explicitly.
 
 
 class FloorHeating(Device):
@@ -252,7 +251,7 @@ class FloorHeating(Device):
             self._night_temperature = telegram.payload[6]
             self._away_temperature = telegram.payload[7]
             self._status_received = True
-            self._call_device_updated()
+            self._on_confirmed_update()
 
         elif telegram.operate_code == OperateCode.ControlFloorHeatingStatusResponse:
             if len(telegram.payload) < 8:
@@ -266,7 +265,7 @@ class FloorHeating(Device):
             self._night_temperature = telegram.payload[6]
             self._away_temperature = telegram.payload[7]
             if success_or_fail == SuccessOrFailure.Success.value[0]:
-                self._call_device_updated()
+                self._on_confirmed_update()
 
         elif telegram.operate_code in (
             OperateCode.ReadFloorHeatingModuleStatusResponse,
@@ -296,7 +295,7 @@ class FloorHeating(Device):
             if len(telegram.payload) > 10:
                 self._valve = telegram.payload[10]
             self._status_received = True
-            self._call_device_updated()
+            self._on_confirmed_update()
 
         elif telegram.operate_code == OperateCode.ReadFloorHeatingTemperatureNewResponse:
             if len(telegram.payload) < 5:
@@ -305,7 +304,7 @@ class FloorHeating(Device):
                 return
             try:
                 self._current_temperature = struct.unpack("<f", bytes(telegram.payload[1:5]))[0]
-                self._call_device_updated()
+                self._on_confirmed_update()
             except Exception:
                 pass
 
@@ -317,7 +316,7 @@ class FloorHeating(Device):
             raw_temp = telegram.payload[1]
             sign = -1 if (raw_temp >> 7) else 1
             self._current_temperature = sign * (raw_temp & 0x7F)
-            self._call_device_updated()
+            self._on_confirmed_update()
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
             if len(telegram.payload) >= 2:
@@ -326,7 +325,7 @@ class FloorHeating(Device):
                 if self._channel_number is not None and telegram.payload[0] != self._channel_number:
                     return
                 self._current_temperature = telegram.payload[1]
-                self._call_device_updated()
+                self._on_confirmed_update()
 
     async def read_status(self, dedup=True):
         if self._device_type == FloorHeatingDeviceType.Module:

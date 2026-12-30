@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from .bus_state import BusState
 from .helpers.enums import *
 from .transport.network_interface import NetworkInterface
 
@@ -35,6 +36,11 @@ class Buspro:
         self._telegram_received_cbs = []
         self._telegram_received_cbs_by_addr = {}
         self._diagnostics = None  # Optional DiagnosticCapture instance
+        # Freshness bookkeeping shared by every device on this gateway; see
+        # core/bus_state.py. Stamped from every accepted telegram below
+        # (coarse, address-level) and from Device._on_confirmed_update
+        # (precise, per-channel).
+        self.bus_state = BusState()
 
         self.gateway_address_send_receive = gateway_address_send_receive
         if client_address is None:
@@ -67,6 +73,14 @@ class Buspro:
 
         if not self._accept_sender(telegram):
             return
+
+        # Free bookkeeping: any telegram from this address is activity,
+        # regardless of its target or why it was sent (another device's
+        # poll, a keypad press, a scene, ...). Coarse and address-only -
+        # never a substitute for Device._on_confirmed_update's per-channel
+        # confirmation.
+        if telegram.source_address is not None:
+            self.bus_state.mark_activity(telegram.source_address)
 
         if self.telegram_logger.isEnabledFor(logging.DEBUG):
             self.telegram_logger.debug(telegram)

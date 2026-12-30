@@ -184,7 +184,7 @@ class SensorSettings(SettingsDevice):
             if len(payload) < length + 1 or payload[0] != _SUCCESS:
                 return
             self._blocks[name] = payload[1 : length + 1]
-            self._call_device_updated()
+            self._on_confirmed_update()
             return
         name = self._by_write_response.get(telegram.operate_code)
         if name is not None:
@@ -285,7 +285,7 @@ class SensorSettings(SettingsDevice):
                 # the acknowledgement confirms it.
                 width = 2 if FIELDS[field][2] == UINT16 else 1
                 self._blocks[block][index : index + width] = payload[index : index + width]
-                self._call_device_updated()
+                self._on_optimistic_update()
             return success
 
     def close(self):

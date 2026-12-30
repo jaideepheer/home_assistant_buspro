@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import asyncio
 
+from ..bus_state import BusState
 from .control import _ReadStatusOfChannels
 
 
@@ -81,6 +84,18 @@ class Device(object):
     def device_address(self):
         return self._device_address
 
+    @property
+    def device_identifier(self) -> str:
+        """Default per-device identifier; a subclass with per-channel
+        identity (Light, Cover, ...) overrides this."""
+        return str(self._device_address)
+
+    @property
+    def bus_state(self) -> BusState | None:
+        """The gateway-shared freshness registry, or ``None`` for a test
+        double that never set one up."""
+        return getattr(self._buspro, "bus_state", None)
+
     def register_telegram_received_cb(self, telegram_received_cb, postfix=None):
         self._buspro.register_telegram_received_device_cb(telegram_received_cb, self._device_address, postfix)
 
@@ -114,6 +129,27 @@ class Device(object):
 
     def _call_device_updated(self):
         self._spawn(self._device_updated())
+
+    def _on_confirmed_update(self) -> None:
+        """Call from a telegram-handling branch that decoded a value
+        independently confirmed by the wire - a real status read or
+        broadcast, or a write's device-echoed resulting state - never an
+        assumption carried over from our own write. Stamps this device's
+        ``BusState.confirmed_at`` (used to skip an already-fresh reconcile
+        poll) before notifying listeners exactly as ``_call_device_updated``
+        already did.
+        """
+        if self.bus_state is not None:
+            self.bus_state.mark_confirmed(self.device_identifier)
+        self._call_device_updated()
+
+    def _on_optimistic_update(self) -> None:
+        """Call from a branch that only echoes our own write (e.g. patching
+        a locally-held settings block from a write acknowledgement) rather
+        than an independent read. Notifies listeners like
+        ``_call_device_updated``, but does not claim the value is confirmed.
+        """
+        self._call_device_updated()
 
     def _cancel_pending_tasks(self):
         for task in tuple(self._pending_tasks):

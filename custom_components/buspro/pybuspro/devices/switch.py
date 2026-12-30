@@ -24,12 +24,12 @@ class Switch(Device):
             if channel == self._channel:
                 self._brightness = brightness
                 self._status_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
         elif telegram.operate_code == OperateCode.ReadStatusOfChannelsResponse:
             if self._channel <= telegram.payload[0]:
                 self._brightness = telegram.payload[self._channel]
                 self._status_received = True
-                self._call_device_updated()
+                self._on_confirmed_update()
         elif telegram.operate_code == OperateCode.SceneControlResponse:
             self._call_read_current_status_of_channels()
 
