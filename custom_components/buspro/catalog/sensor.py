@@ -84,4 +84,22 @@ SENSOR_MODELS = {
             "dry_contact_2",
         ),
     ),
+    # Generic sensors_in_one profile for a live-discovered unit whose exact
+    # vendor SKU is unknown: confirmed via a live ReadSensorsInOneStatus
+    # read that its humidity/air/gas fields hold the documented "not
+    # fitted" sentinel (0xFF) while temperature/illuminance/motion/both dry
+    # contacts hold real values - so claim exactly those capabilities
+    # instead of guessing a named model that may not match.
+    "HDL Buspro Multisensor": DeviceSpec(
+        device_type=DEVICE_TYPE_MULTISENSOR,
+        profile="sensors_in_one",
+        capabilities=(
+            "temperature",
+            "illuminance",
+            "motion",
+            "dry_contact_1",
+            "dry_contact_2",
+        ),
+        generic=True,
+    ),
 }
