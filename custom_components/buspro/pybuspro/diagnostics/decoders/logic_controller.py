@@ -11,6 +11,8 @@ class LogicControllerDecoder(DeviceTypeDecoder):
         codes = {
             (0xF0, 0x65), (0xF0, 0x66),
             (0xEE, 0xFD), (0xEE, 0xFE),
+            (0xF1, 0x12), (0xF1, 0x13), (0xF1, 0x16), (0xF1, 0x17),
+            (0xDA, 0x2C), (0xDA, 0x2D), (0xDA, 0x2E), (0xDA, 0x2F),
         }
         if hasattr(operate_code, 'value'):
             code_bytes = operate_code.value
@@ -37,5 +39,24 @@ class LogicControllerDecoder(DeviceTypeDecoder):
                 "firmware_version": firmware_str,
                 "firmware_payload": payload,
             }
+
+        elif code_name == "ReadLogicEquipmentEnableResponse":
+            return {
+                "action": "equipment_enable",
+                "enabled": bool(payload[0]) if payload else None,
+            }
+
+        elif code_name == "WriteLogicEquipmentEnableResponse":
+            return {"action": "equipment_enable_write_ack"}
+
+        elif code_name in ("ReadLogicGroupRemarkResponse", "WriteLogicGroupRemarkResponse"):
+            group = payload[1] if len(payload) > 1 else None
+            remark = ""
+            if len(payload) > 2:
+                try:
+                    remark = bytes(payload[2:22]).rstrip(b"\x00").decode("ascii", errors="ignore")
+                except Exception:
+                    remark = ""
+            return {"action": "logic_group_remark", "group": group, "remark": remark}
 
         return {}

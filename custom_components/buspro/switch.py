@@ -19,6 +19,7 @@ from .helpers.entity import (
     parse_device_address,
     sync_registry_enabled_state,
 )
+from .logic_controller.switch import logic_controller_equipment_enable_switches
 from .panel import granite_settings_definitions, panel_settings_definitions
 from .helpers.sensor_settings import sensor_settings_definitions
 from .pybuspro.devices import granite
@@ -138,6 +139,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_granite_settings_switches(module, hass, config_entry))
     entities.extend(_panel_backlight_switches(module, hass, config_entry))
     entities.extend(_panel_wake_trigger_switches(module, hass, config_entry))
+    entities.extend(logic_controller_equipment_enable_switches(hass, module, config_entry))
     async_add_entities(entities)
 
 

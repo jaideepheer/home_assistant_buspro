@@ -48,7 +48,10 @@ from .helpers.entity import (
 )
 from .managed import managed_device_info
 from .dimmer.sensor import dimmer_diagnostic_sensors
-from .logic_controller.sensor import logic_controller_diagnostic_sensors
+from .logic_controller.sensor import (
+    logic_controller_diagnostic_sensors,
+    logic_controller_group_remark_sensors,
+)
 from .panel.sensor import panel_sensors
 from .managed import runtime_managed_devices
 from .yaml_compat import is_device_centric
@@ -73,6 +76,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_managed_sensor_entities(hass, module, config_entry))
     entities.extend(dimmer_diagnostic_sensors(hass, module, config_entry))
     entities.extend(logic_controller_diagnostic_sensors(hass, module, config_entry))
+    entities.extend(logic_controller_group_remark_sensors(hass, module, config_entry))
     entities.extend(panel_sensors(hass, module, config_entry))
     async_add_entities(entities)
 
