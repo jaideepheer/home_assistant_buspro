@@ -136,9 +136,25 @@ SENSOR_MODELS = {
         # elsewhere in this file. The block's 2-byte length itself is also
         # decompiled-source-only, not yet live-verified - see
         # SENSITIVITY_12IN1_BLOCK's own comment in sensor/settings.py.
+        #
+        # relay_1_setup_12in1/relay_2_setup_12in1 (0x167E/0x1680,
+        # RELAY_1_SETUP_12IN1_BLOCK/RELAY_2_SETUP_12IN1_BLOCK): the
+        # module's own 2 built-in relay/timer-cycle channels - mode,
+        # open delay, protect time, ON/OFF duration. Decompiled-source-
+        # only, not yet live-verified at all (unlike every other block
+        # above, which has at least some live-capture evidence) - see
+        # that block's own comment in sensor/settings.py for the full
+        # caveat, including the channel-disambiguation inference this
+        # rests on. Live on/off control of the relays themselves is left
+        # unimplemented - see the same comment for why (it round-trips
+        # through the existing generic ReadStatusOfChannels/
+        # SingleChannelControl mechanism instead, a HA switch-channel
+        # config matter, not a sensor_settings one).
         sensor_settings={
             "temperature_compensation_12in1": (-10, 10),
             "pir_sensitivity_12in1": (1, 100),
+            "relay_1_setup_12in1": True,
+            "relay_2_setup_12in1": True,
             "switches": (
                 "temperature_sensor_12in1",
                 "illuminance_sensor_12in1",
@@ -146,6 +162,8 @@ SENSOR_MODELS = {
                 "pir_led",
                 "status_led",
                 "sensor_broadcast",
+                "relay_1_mode_12in1",
+                "relay_2_mode_12in1",
             ),
         },
     ),
