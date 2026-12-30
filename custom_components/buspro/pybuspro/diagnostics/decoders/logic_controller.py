@@ -3,6 +3,12 @@
 from typing import Any, Dict, List
 from .base import DeviceTypeDecoder
 
+# ReadLogicGroupRemarkResponse/WriteLogicGroupRemarkResponse payload layout
+# is [0, group, remark(20 bytes ASCII)] - see
+# pybuspro/devices/logic_controller.py's decode_logic_group_remark.
+_GROUP_REMARK_START = 2
+_GROUP_REMARK_LENGTH = 20
+
 
 class LogicControllerDecoder(DeviceTypeDecoder):
     """Decode logic controller diagnostics."""
@@ -54,7 +60,9 @@ class LogicControllerDecoder(DeviceTypeDecoder):
             remark = ""
             if len(payload) > 2:
                 try:
-                    remark = bytes(payload[2:22]).rstrip(b"\x00").decode("ascii", errors="ignore")
+                    remark = bytes(
+                        payload[_GROUP_REMARK_START:_GROUP_REMARK_START + _GROUP_REMARK_LENGTH]
+                    ).rstrip(b"\x00").decode("ascii", errors="ignore")
                 except Exception:
                     remark = ""
             return {"action": "logic_group_remark", "group": group, "remark": remark}

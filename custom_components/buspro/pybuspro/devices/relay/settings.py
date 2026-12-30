@@ -153,6 +153,14 @@ _RETRY_SECONDS = 60
 _REFRESH_SECONDS = 30 * 60
 _WRITE_TIMEOUT_SECONDS = 10
 
+# Setup Tool-documented ranges for the raw wire values of each writable
+# block (see the module docstring above).
+_ON_OFF_DELAY_MAX_RAW = 250  # 0..25.0s, in tenths of a second (BLOCKS[...].scale == 10)
+_PROTECT_DELAY_MAX_MINUTES = 60  # 0..60 whole minutes
+_STAIR_RUNTIME_MAX_SECONDS = 3600  # 0..3600 seconds
+# 0..254 scene numbers, plus the device's 0xFF "no default scene" sentinel.
+_POWER_ON_SCENE_ID_MAX_RAW = 0xFF
+
 
 def on_delay_field(channel):
     return f"on_delay_{channel}"
@@ -339,22 +347,22 @@ class RelaySettings(SettingsDevice):
             items[index - 1] = 1 if value else 0
         elif block in (ON_DELAY_BLOCK, OFF_DELAY_BLOCK):
             raw = int(round(float(value) * BLOCKS[block].scale))
-            if not 0 <= raw <= 250:
+            if not 0 <= raw <= _ON_OFF_DELAY_MAX_RAW:
                 raise ValueError(f"{value} is out of range 0..25.0 seconds")
             items[index - 1] = raw
         elif block in (PROTECT_DELAY_BLOCK, OFF_PROTECT_DELAY_BLOCK):
             raw = int(round(value))
-            if not 0 <= raw <= 60:
+            if not 0 <= raw <= _PROTECT_DELAY_MAX_MINUTES:
                 raise ValueError(f"{value} is out of range 0..60 minutes")
             items[index - 1] = raw
         elif block == STAIR_RUNTIME_BLOCK:
             raw = int(round(value))
-            if not 0 <= raw <= 3600:
+            if not 0 <= raw <= _STAIR_RUNTIME_MAX_SECONDS:
                 raise ValueError(f"{value} is out of range 0..3600 seconds")
             items[index - 1] = raw
         elif block == POWER_ON_SCENE_ID_BLOCK:
             raw = int(round(value))
-            if not 0 <= raw <= 0xFF:
+            if not 0 <= raw <= _POWER_ON_SCENE_ID_MAX_RAW:
                 raise ValueError(f"{value} is out of range 0..255")
             items[index - 1] = raw
         else:  # pragma: no cover - exhaustive given BLOCKS above
