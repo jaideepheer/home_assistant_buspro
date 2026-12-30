@@ -40,6 +40,12 @@ PAGES = "pages"
 FUNCTIONS = "functions"
 SCENE_SHORTCUTS = "scene_shortcuts"
 PROXIMITY_LEVEL = "proximity_level"
+GLOBAL_TEMPERATURE_TYPE = "global_temperature_type"
+TIME_DATE_DISPLAY_MODE = "time_date_display_mode"
+SCREEN_TIME = "screen_time"
+UI_STYLE = "ui_style"
+SLEEP_MODE = "sleep_mode"
+SLEEPLIGHT = "sleeplight"
 
 PARAMETERS = {
     BRIGHTNESS: _Parameter(_DEVICE_SCOPE, 0x05, 1, 1),
@@ -56,6 +62,12 @@ PARAMETERS = {
     HUMIDITY: _Parameter(_DEVICE_SCOPE, 0x19, 1, 1),
     PROXIMITY: _Parameter(_PROXIMITY_SCOPE, 0x01, 1, 1),
     PROXIMITY_LEVEL: _Parameter(_PROXIMITY_SCOPE, 0x02, 1, 1),
+    GLOBAL_TEMPERATURE_TYPE: _Parameter(_DEVICE_SCOPE, 0x06, 1, 1),
+    TIME_DATE_DISPLAY_MODE: _Parameter(_DEVICE_SCOPE, 0x09, 2, 2),
+    SCREEN_TIME: _Parameter(_DEVICE_SCOPE, 0x11, 2, 2),
+    UI_STYLE: _Parameter(_DEVICE_SCOPE, 0x12, 1, 1),
+    SLEEP_MODE: _Parameter(_DEVICE_SCOPE, 0x18, 5, 5),
+    SLEEPLIGHT: _Parameter(_DEVICE_SCOPE, 0x1D, 2, 2),
 }
 
 # Field names shared with the TILE.48 panels keep the same value.
@@ -107,8 +119,16 @@ def scene_shortcut_field(number):
 HUMIDITY_COMPENSATION = "humidity_compensation"
 PROXIMITY_SENSING = "proximity_sensing"
 PROXIMITY_SENSITIVITY = "proximity_sensitivity"
+TEMPERATURE_UNIT = "temperature_unit"
+CLOCK_FORMAT = "clock_format"
+DATE_FORMAT = "date_format"
+SCREEN_DELAY = "screen_delay"
+UI_STYLE_MODE = "ui_style_mode"
+SLEEP_MODE_ENABLED = "sleep_mode_enabled"
+SLEEPLIGHT_ENABLED = "sleeplight_enabled"
+SLEEPLIGHT_LEVEL = "sleeplight_level"
 
-FLAG, PERCENT, BYTE, ECO_KIND, OFFSET, BIT, DIGITS = (
+FLAG, PERCENT, BYTE, ECO_KIND, OFFSET, BIT, DIGITS, WORD = (
     "flag",
     "percent",
     "byte",
@@ -116,6 +136,7 @@ FLAG, PERCENT, BYTE, ECO_KIND, OFFSET, BIT, DIGITS = (
     "offset",
     "bit",
     "digits",
+    "word",
 )
 
 # field -> (parameter, byte index, kind)
@@ -138,6 +159,14 @@ FIELDS = {
     HUMIDITY_COMPENSATION: (HUMIDITY, 0, OFFSET),
     PROXIMITY_SENSING: (PROXIMITY, 0, FLAG),
     PROXIMITY_SENSITIVITY: (PROXIMITY_LEVEL, 0, PERCENT),
+    TEMPERATURE_UNIT: (GLOBAL_TEMPERATURE_TYPE, 0, BYTE),
+    CLOCK_FORMAT: (TIME_DATE_DISPLAY_MODE, 0, BYTE),
+    DATE_FORMAT: (TIME_DATE_DISPLAY_MODE, 1, BYTE),
+    SCREEN_DELAY: (SCREEN_TIME, 0, WORD),
+    UI_STYLE_MODE: (UI_STYLE, 0, BYTE),
+    SLEEP_MODE_ENABLED: (SLEEP_MODE, 0, FLAG),
+    SLEEPLIGHT_ENABLED: (SLEEPLIGHT, 0, FLAG),
+    SLEEPLIGHT_LEVEL: (SLEEPLIGHT, 1, BYTE),
 }
 
 BIT_MASKS = {DISPLAY_HUMIDITY: 0x01, DISPLAY_TEMPERATURE: 0x02}
@@ -175,6 +204,11 @@ BYTE_LIMITS = {
     BROADCAST_SUBNET: 254,
     BROADCAST_DEVICE: 254,
     TEMPERATURE_ACCURACY: 1,  # 0 == 0.5 degree, 1 == 1 degree
+    TEMPERATURE_UNIT: 1,  # 0 == Celsius, 1 == Fahrenheit
+    CLOCK_FORMAT: 1,
+    DATE_FORMAT: 24,
+    UI_STYLE_MODE: 1,  # clamped to 0/1 by the Setup Tool for this panel family
+    SLEEPLIGHT_LEVEL: 20,
 }
 for _bit, _page in enumerate(PAGE_NAMES):
     FIELDS[page_field(_page)] = (PAGES, 0, BIT)
@@ -250,8 +284,10 @@ class GraniteSettings(SettingsDevice):
 
     def _remember_eco_delay(self):
         data = self._values.get(ECO)
-        if data and ECO_DELAY_RANGE[0] <= data[1] <= ECO_DELAY_RANGE[1]:
-            self._eco_delay = data[1]
+        if data:
+            delay = (data[0] << 8) | data[1]
+            if ECO_DELAY_RANGE[0] <= delay <= ECO_DELAY_RANGE[1]:
+                self._eco_delay = delay
 
     async def read(self, name=None):
         """Read one parameter, or every parameter when none is given."""
@@ -313,12 +349,18 @@ class GraniteSettings(SettingsDevice):
         data = self._values.get(name)
         if data is None:
             return None
-        raw = data[index]
         if kind == ECO_KIND:
+            # The panel reports the delay as a 16-bit big-endian value
+            # (b0 high byte, b1 low byte); today it never exceeds 99, but
+            # decode both bytes so a larger value would not be misread.
+            raw = (data[0] << 8) | data[1]
             if field == ECO_MODE:
                 return raw != ECO_DISABLED
             # Unknown while eco mode is off; setting it turns eco mode on.
             return raw if raw != ECO_DISABLED else None
+        if kind == WORD:
+            return (data[0] << 8) | data[1]
+        raw = data[index]
         if kind == OFFSET:
             return raw - COMPENSATION_OFFSET
         if kind == FLAG:
@@ -350,7 +392,14 @@ class GraniteSettings(SettingsDevice):
                 low <= delay <= high
             ):
                 raise ValueError(f"{delay} is out of range {low}..{high}")
-            data[index] = delay
+            data[0] = delay >> 8
+            data[1] = delay & 0xFF
+        elif kind == WORD:
+            value = int(round(value))
+            if not 0 <= value <= 0xFFFF:
+                raise ValueError(f"{value} is out of range 0..65535")
+            data[0] = value >> 8
+            data[1] = value & 0xFF
         elif kind == DIGITS:
             code = str(value)
             if len(code) != PASSWORD_LENGTH or not code.isascii() or not code.isdigit():

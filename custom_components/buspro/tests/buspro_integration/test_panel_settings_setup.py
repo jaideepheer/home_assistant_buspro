@@ -189,6 +189,11 @@ class PanelSettingsSetupTest(unittest.TestCase):
                     "temperature_compensation",
                     "broadcast_subnet",
                     "broadcast_device",
+                    "screen_delay",
+                    "sleeplight_level",
+                    "ui_style_mode",
+                    "clock_format",
+                    "date_format",
                 ]
             ),
         )
@@ -204,6 +209,8 @@ class PanelSettingsSetupTest(unittest.TestCase):
                     "broadcast_voltage",
                     "screensaver_password",
                     "universal_password",
+                    "sleep_mode_enabled",
+                    "sleeplight_enabled",
                     *(
                         f"page_{page}"
                         for page in (
@@ -228,6 +235,7 @@ class PanelSettingsSetupTest(unittest.TestCase):
                 [
                     "temperature_accuracy",
                     "language",
+                    "temperature_unit",
                     "function_shortcut_1",
                     "function_shortcut_2",
                     "function_shortcut_3",

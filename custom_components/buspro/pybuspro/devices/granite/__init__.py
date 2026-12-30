@@ -17,9 +17,26 @@ Parameters (``scope 0, 0, 1`` unless noted):
 
 ``0x05`` (1 byte)
     Indicator brightness, on status (percent).
+``0x06`` (1 byte)
+    Temperature unit: 0 Celsius, 1 Fahrenheit (the Setup Tool's "C"/"F"
+    dropdown).
+``0x09`` (2 bytes)
+    Time and date display mode: ``b0`` the clock format and ``b1`` the date
+    format, both dropdown positions (0..1 and 0..24) whose text is only in
+    the Setup Tool's language resource, not in this decompile; not the same
+    as ``0x16`` (which week/time/date rows are shown), still undecoded.
 ``0x10`` (2 bytes)
-    Eco mode: ``b0`` is always 0, ``b1`` the delay in seconds (10..99);
-    0 means eco mode is disabled.
+    Eco mode: a 16-bit big-endian delay in seconds (``b0`` high byte,
+    ``b1`` low byte), 10..99; 0 means eco mode is disabled. ``b0`` has
+    always been 0 in captures, but both bytes are read and written.
+``0x11`` (2 bytes)
+    Screensaver time: a 16-bit big-endian delay in seconds (``b0`` high
+    byte, ``b1`` low byte), 0..65535; the Setup Tool's "Screensaver time:"
+    field, distinct from the password-prompt ``0x1B`` below.
+``0x12`` (1 byte)
+    UI style: the Setup Tool's "UI Style:" dropdown, clamped to 0 or 1 for
+    this panel family. Its option text is only in the Setup Tool's
+    resource file, not in this decompile.
 ``0x13`` (1 byte)
     Display language, 0..11, the position in the Setup Tool dropdown (see
     ``LANGUAGES``; 4 is Russian).
@@ -49,6 +66,9 @@ Parameters (``scope 0, 0, 1`` unless noted):
     ``b2``..``b5`` the four password digits (0..9 each).
 ``0x19`` (1 byte)
     Humidity compensation with an offset of 10 (-10..+10 percent RH).
+``0x1D`` (2 bytes)
+    Sleeplight: ``b0`` enabled, ``b1`` the brightness level (0..20; the
+    Setup Tool's own combo box only offers 0/10/20).
 ``scope 5, 1, 1``: ``0x01`` and ``0x02`` (1 byte each)
     Proximity sensing on/off and its sensitivity (percent).
 
@@ -66,10 +86,19 @@ Page setting, Overview tab (``scope 0, 0, 1``):
 ``0x0E`` (4 bytes)
     Scene shortcuts: bits 0..2 of ``b0`` enable scene shortcut 1..3. ``b1``..
     ``b3`` (the scenes) were not changed in the capture and are kept as read.
+``0x18`` (5 bytes)
+    Sleep (do-not-disturb) group: ``b0`` enabled. ``b1``..``b4`` are a
+    32-bit mask of member groups 1..32 the Setup Tool lets you tick (its
+    "Sleep group setting" list) with no further meaning in this decompile;
+    they are kept as read, not exposed.
 
-Not decoded: ``0x12`` (a byte, 0), ``0x1A``, ``0x1D`` (written over and over
-by the Setup Tool), ``0x09`` and ``0x16`` (date and time display and
-formats), the lighting and floor heating targets and the sleep group.
+Not decoded: ``0x1A`` (environment target device list - a variable-length
+``[count, (subnet, device, channel) * count]`` naming which external bus
+sensor feeds each ``0x15`` row; there is no existing per-row ENVIRONMENT
+source wiring in this fork to attach it to) and ``0x16`` (which of
+week/time/date are shown on screen). The lighting and floor heating targets
+and the ``0x18`` sleep group's 32 member bits are also not decoded (see
+above).
 """
 
 from .settings import (  # noqa: F401
@@ -78,6 +107,8 @@ from .settings import (  # noqa: F401
     BROADCAST_SUBNET,
     BROADCAST_TEMPERATURE,
     BROADCAST_VOLTAGE,
+    CLOCK_FORMAT,
+    DATE_FORMAT,
     DISPLAY_HUMIDITY,
     DISPLAY_TEMPERATURE,
     ECO_DELAY,
@@ -94,8 +125,14 @@ from .settings import (  # noqa: F401
     PASSWORD_CODE,
     PASSWORD_LENGTH,
     SCREENSAVER_PASSWORD,
+    SCREEN_DELAY,
+    SLEEPLIGHT_ENABLED,
+    SLEEPLIGHT_LEVEL,
+    SLEEP_MODE_ENABLED,
     TEMPERATURE_ACCURACY,
     TEMPERATURE_COMPENSATION_RANGE,
+    TEMPERATURE_UNIT,
+    UI_STYLE_MODE,
     UNIVERSAL_PASSWORD,
     FUNCTION_COUNT,
     FUNCTION_NAMES,
