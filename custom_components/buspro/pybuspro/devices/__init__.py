@@ -15,4 +15,4 @@ from .scene import Scene
 from .logic_controller import LogicControllerDiagnostics
 from .sensor import Sensor, SensorSettings
 from .switch import Switch
-from .universal_switch import UniversalSwitch
+from .universal_switch import UniversalSwitch, UniversalSwitchAutoOff

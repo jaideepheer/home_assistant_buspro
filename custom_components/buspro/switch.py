@@ -19,6 +19,7 @@ from .helpers.entity import (
     parse_device_address,
     sync_registry_enabled_state,
 )
+from .logic_controller.switch import logic_controller_equipment_enable_switches
 from .panel import granite_settings_definitions, panel_settings_definitions
 from .helpers.sensor_settings import sensor_settings_definitions
 from .pybuspro.devices import granite
@@ -128,12 +129,10 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
                     device_info=info,
                     channel_enabled=channel_enabled,
                     module=module,
-                    # UniversalSwitch.read_status() is not implemented (no
-                    # bus command to re-request status on demand): state
-                    # only ever changes via the telegram callback the
-                    # device already listens with, so there is nothing for
-                    # a periodic reconcile to read.
-                    polling=False,
+                    # read_status() reuses the same ReadStatusOfUniversalSwitch
+                    # read the device already sends once at startup, so the
+                    # default periodic reconcile (polling=True) applies here
+                    # too, same as a relay channel.
                 )
             )
     entities.extend(_sensor_settings_switches(module, hass, config_entry))
@@ -142,6 +141,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_panel_backlight_switches(module, hass, config_entry))
     entities.extend(_panel_wake_trigger_switches(module, hass, config_entry))
     entities.extend(_ac_lock_switches(module, hass, config_entry))
+    entities.extend(logic_controller_equipment_enable_switches(hass, module, config_entry))
     async_add_entities(entities)
 
 
