@@ -117,6 +117,13 @@ SENSOR_MODELS = {
             "temperature_compensation": (-10, 10),
             "illuminance_compensation": (-100, 100),
             "write_flag": 0x00,
+            # Sensor broadcast enable and both LED indicator checkboxes are
+            # shown unconditionally for every device type in this family's
+            # own Setup Tool UI (frm7in1.cs's groupBox12/groupBox3 have no
+            # Visible-gating by device type, unlike e.g. the per-capability
+            # "Enable setting" checkboxes), so these are safe to expose here
+            # without confirming a named model.
+            "switches": ("sensor_broadcast", "pir_led", "status_led"),
         },
     ),
 }

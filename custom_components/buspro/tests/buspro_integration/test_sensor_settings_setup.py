@@ -209,6 +209,19 @@ class SensorSettingsSetupTest(unittest.TestCase):
         with self.assertRaises(_HomeAssistantError):
             asyncio.run(led.async_turn_on())
 
+    def test_generic_multisensor_exposes_universal_switches(self):
+        entities = self._entities(
+            [_device("2.14", "HDL Buspro Multisensor")], platform="switch"
+        )
+        self.assertEqual(
+            set(entities),
+            {
+                "buspro-2.14-settings-sensor_broadcast",
+                "buspro-2.14-settings-pir_led",
+                "buspro-2.14-settings-status_led",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
