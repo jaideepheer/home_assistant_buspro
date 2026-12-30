@@ -12,9 +12,15 @@ from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DATA_BUSPRO_CONFIG
+from .helpers.cover_settings import cover_settings_definitions
 from .helpers.entity import parse_device_address
 from .panel import granite_settings_definitions, panel_settings_definitions
 from .pybuspro.devices import granite
+from .pybuspro.devices.cover_settings import (
+    NAME_LENGTH as CURTAIN_NAME_LENGTH,
+    REMARK_BLOCK,
+    remark_field,
+)
 from .pybuspro.devices.panel import (
     BUTTON_MODES,
     FIRST_ACTION,
@@ -32,6 +38,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     module = hass.data[DATA_BUSPRO_CONFIG]["entry_modules"][config_entry.entry_id]
     entities = panel_target_entities(module, hass, config_entry)
     entities.extend(granite_text_entities(module, hass, config_entry))
+    entities.extend(cover_remark_text_entities(module, hass, config_entry))
     async_add_entities(entities)
 
 
@@ -64,6 +71,23 @@ def granite_text_entities(module, hass, config_entry):
         entities.append(
             BusproGranitePasswordText(settings, address, device_info, module)
         )
+    return entities
+
+
+def cover_remark_text_entities(module, hass, config_entry):
+    entities = []
+    for address, (blocks, channels, device_info) in cover_settings_definitions(
+        hass, config_entry
+    ).items():
+        if REMARK_BLOCK not in blocks:
+            continue
+        settings = module.get_cover_settings(
+            parse_device_address(address), channels, blocks
+        )
+        for channel in range(1, channels + 1):
+            entities.append(
+                BusproCoverRemarkText(settings, address, channel, device_info, module)
+            )
     return entities
 
 
@@ -118,6 +142,59 @@ class BusproGranitePasswordText(TextEntity):
             raise HomeAssistantError(str(err)) from err
         if not ok:
             raise HomeAssistantError("The panel did not confirm the new password")
+
+
+class BusproCoverRemarkText(TextEntity):
+    """The device-stored name of one curtain/cover channel."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_mode = TextMode.TEXT
+    _attr_native_min = 0
+    _attr_native_max = CURTAIN_NAME_LENGTH
+
+    def __init__(self, settings, address, channel, device_info, module):
+        self._settings = settings
+        self._field = remark_field(channel)
+        self._module = module
+        self._device_update_cb = None
+        self._attr_name = f"Channel {channel} name"
+        self._attr_unique_id = f"buspro-{address}-settings-{self._field}"
+        self._attr_device_info = device_info
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+
+        async def _updated(_device):
+            self.async_write_ha_state()
+
+        self._device_update_cb = _updated
+        self._settings.register_device_updated_cb(_updated)
+
+    async def async_will_remove_from_hass(self):
+        if self._device_update_cb is not None:
+            self._settings.unregister_device_updated_cb(self._device_update_cb)
+            self._device_update_cb = None
+        await super().async_will_remove_from_hass()
+
+    @property
+    def available(self):
+        return bool(self._module.connected) and self._settings.loaded(self._field)
+
+    @property
+    def native_value(self):
+        return self._settings.value(self._field)
+
+    async def async_set_value(self, value):
+        try:
+            ok = await self._settings.write(self._field, value)
+        except (ValueError, RuntimeError) as err:
+            raise HomeAssistantError(str(err)) from err
+        if not ok:
+            raise HomeAssistantError(
+                "The curtain module did not confirm the new name"
+            )
 
 
 class BusproPanelTargetsText(TextEntity):

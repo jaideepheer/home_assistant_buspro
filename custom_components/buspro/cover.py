@@ -240,20 +240,3 @@ class BusproCover(BusproDeviceEntity, CoverEntity):
         await asyncio.sleep(abs(delta) / 100 * self._travel_time)
         await self.async_stop_cover()
 
-    async def async_open_cover_tilt(self, **kwargs):
-        if self._invert:
-            await self._async_send(self._device.close_cover_tilt())
-        else:
-            await self._async_send(self._device.open_cover_tilt())
-        self.async_write_ha_state()
-
-    async def async_close_cover_tilt(self, **kwargs):
-        if self._invert:
-            await self._async_send(self._device.open_cover_tilt())
-        else:
-            await self._async_send(self._device.close_cover_tilt())
-        self.async_write_ha_state()
-
-    async def async_stop_cover_tilt(self, **kwargs):
-        await self._async_send(self._device.stop_cover_tilt())
-        self.async_write_ha_state()

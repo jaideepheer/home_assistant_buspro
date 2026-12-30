@@ -57,6 +57,7 @@ class BusproModule:
         self._dimmer_settings = {}
         self._panel_settings = {}
         self._granite_settings = {}
+        self._cover_settings = {}
         self._logic_controllers = {}
         self._diagnostics = None  # Initialize diagnostics
         self.init_hdl()
@@ -171,6 +172,17 @@ class BusproModule:
         if key not in self._granite_settings:
             self._granite_settings[key] = GraniteSettings(self.hdl, key)
         return self._granite_settings[key]
+
+    def get_cover_settings(self, device_address, channel_count, blocks=None):
+        """Return the shared per-channel configuration of a curtain module."""
+        from .pybuspro.devices import CurtainSettings
+
+        key = tuple(device_address)
+        if key not in self._cover_settings:
+            self._cover_settings[key] = CurtainSettings(
+                self.hdl, key, channel_count, blocks
+            )
+        return self._cover_settings[key]
 
     def find_panel_settings(self, device_address):
         """The panel settings object for an address, or None if it has none."""
@@ -290,6 +302,7 @@ class BusproModule:
                 self._dimmer_settings,
                 self._panel_settings,
                 self._granite_settings,
+                self._cover_settings,
                 self._logic_controllers,
             ):
                 for device in collection.values():

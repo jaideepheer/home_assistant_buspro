@@ -41,6 +41,11 @@ class DeviceSpec:
     # Mixed-output: fixed channel number -> "relay"/"dimmer" split.
     channel_types: dict[int, str] | None = None
 
+    # Cover (relay/switch curtain family, no position feedback): per-channel
+    # motor timing and device-stored name, enabled blocks of
+    # "run_time"/"on_delay"/"off_delay"/"remark".
+    curtain_settings: tuple[str, ...] | None = None
+
     # Multisensor.
     profile: str | None = None
     motion_uv_switch: int | None = None

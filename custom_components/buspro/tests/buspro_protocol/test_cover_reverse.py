@@ -103,30 +103,6 @@ class CoverReverseCommandsTest(unittest.TestCase):
         bus = _run(scenario)
         self.assertEqual(_commands(bus), [(CHANNEL, 0)])
 
-    def test_tilt_commands_follow_the_same_reversal(self):
-        async def scenario():
-            bus = FakeBus()
-            cover = Cover(bus, DEVICE, CHANNEL, reverse=True)
-            await cover.open_cover_tilt()
-            await cover.close_cover_tilt()
-            cover.close()
-            return bus
-
-        bus = _run(scenario)
-        self.assertEqual(_commands(bus), [(CHANNEL + 2, 2), (CHANNEL + 2, 1)])
-
-    def test_tilt_commands_unreversed_by_default(self):
-        async def scenario():
-            bus = FakeBus()
-            cover = Cover(bus, DEVICE, CHANNEL)
-            await cover.open_cover_tilt()
-            await cover.close_cover_tilt()
-            cover.close()
-            return bus
-
-        bus = _run(scenario)
-        self.assertEqual(_commands(bus), [(CHANNEL + 2, 1), (CHANNEL + 2, 2)])
-
 
 class CoverReverseStatusTest(unittest.TestCase):
     """reverse also swaps which raw state value is_opening/is_closing read."""

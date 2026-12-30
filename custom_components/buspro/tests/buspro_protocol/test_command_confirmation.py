@@ -14,7 +14,6 @@ from custom_components.buspro.pybuspro.devices.climate import (  # noqa: E402
     ControlPanelAC,
     FloorHeating,
 )
-from custom_components.buspro.pybuspro.devices.cover import Cover  # noqa: E402
 from custom_components.buspro.pybuspro.devices.device import (  # noqa: E402
     CommandNotConfirmed,
 )
@@ -198,27 +197,6 @@ class SwitchConfirmationTest(unittest.TestCase):
             return switch
 
         self.assertTrue(_run(scenario).is_on)
-
-
-class CoverConfirmationTest(unittest.TestCase):
-    def test_tilt_command_needs_reply_for_tilt_channel(self):
-        def respond(telegram, count):
-            if telegram.operate_code != OperateCode.CurtainSwitchControl:
-                return []
-            # First a reply for the main channel only, then the tilt channel.
-            channel = 1 if count == 1 else 3
-            return [_telegram(OperateCode.CurtainSwitchControlResponse, [channel, 1])]
-
-        async def scenario():
-            bus = FakeBus(respond)
-            cover = Cover(bus, DEVICE, 1)
-            cover.configure_confirmation(True, timeout=0.05, retries=2)
-            await cover.open_cover_tilt()
-            cover.close()
-            return bus
-
-        bus = _run(scenario)
-        self.assertEqual(len(bus.sent_codes(OperateCode.CurtainSwitchControl)), 2)
 
 
 class ClimateConfirmationTest(unittest.TestCase):

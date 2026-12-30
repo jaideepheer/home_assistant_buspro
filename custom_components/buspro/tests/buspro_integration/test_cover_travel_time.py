@@ -36,9 +36,6 @@ class _CoverEntityFeature:
     CLOSE = 2
     SET_POSITION = 4
     STOP = 8
-    OPEN_TILT = 16
-    CLOSE_TILT = 32
-    STOP_TILT = 64
 
 
 class _CoverEntity:
