@@ -41,7 +41,19 @@ class Cover(Device):
             if len(telegram.payload) >= 2 and telegram.payload[0] == self._channel:
                 self._state = telegram.payload[1]
                 self._status_received = True
-                self._on_confirmed_update()
+                if self._state == 0:
+                    # Settled (stopped) - a real value the reconcile skip
+                    # can trust until the next interval.
+                    self._on_confirmed_update()
+                else:
+                    # Opening/closing is transient by nature and expected
+                    # to change again soon on its own, with no telegram
+                    # guaranteed when it does (some curtain modules never
+                    # push a "finished" status unprompted) - confirming it
+                    # fresh would let the reconcile skip suppress the very
+                    # re-poll that would catch the real transition to
+                    # stopped, leaving the UI stuck mid-move indefinitely.
+                    self._on_optimistic_update()
 
     async def open_cover(self):
         await self._send_command(self._channel, 2 if self._reverse else 1)

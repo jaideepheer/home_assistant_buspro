@@ -7,6 +7,7 @@ from tests.bootstrap import ensure_homeassistant_stubs
 
 ensure_homeassistant_stubs()
 
+from custom_components.buspro.pybuspro.bus_state import BusState
 from custom_components.buspro.pybuspro.core.telegram import Telegram
 from custom_components.buspro.pybuspro.helpers.enums import OperateCode
 from custom_components.buspro.pybuspro.devices.cover import Cover
@@ -139,6 +140,51 @@ class TestCoverReadStatusofCurtainSwitchResponse(unittest.TestCase):
         device._telegram_received_cb(_telegram(OperateCode.ReadStatusofCurtainSwitchResponse,
                                                [CHANNEL]))
         device._call_device_updated.assert_not_called()
+
+
+class TestCoverTransientStateDoesNotSuppressReconcile(unittest.TestCase):
+    """Opening/closing must not stamp bus_state.confirmed_at - it's
+    transient and expected to change again soon, often with no telegram
+    guaranteed when it does. Only a settled (stopped) read is safe for the
+    reconcile skip to trust for the rest of the configured interval."""
+
+    def setUp(self):
+        self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
+        self._patcher.start()
+
+    def tearDown(self):
+        self._patcher.stop()
+
+    def _make_cover_with_real_bus_state(self):
+        buspro = MagicMock()
+        buspro.client_address = CLIENT_ADDRESS
+        buspro.bus_state = BusState()
+        device = Cover(buspro, DEVICE_ADDRESS, channel_number=CHANNEL)
+        device._call_device_updated = MagicMock()
+        return device
+
+    def test_opening_does_not_stamp_confirmed(self):
+        device = self._make_cover_with_real_bus_state()
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadStatusofCurtainSwitchResponse, [CHANNEL, 1])
+        )
+        self.assertIsNone(device.bus_state.confirmed_at(device.device_identifier))
+        device._call_device_updated.assert_called_once()  # UI still refreshes
+
+    def test_closing_does_not_stamp_confirmed(self):
+        device = self._make_cover_with_real_bus_state()
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadStatusofCurtainSwitchResponse, [CHANNEL, 2])
+        )
+        self.assertIsNone(device.bus_state.confirmed_at(device.device_identifier))
+        device._call_device_updated.assert_called_once()
+
+    def test_stopped_stamps_confirmed(self):
+        device = self._make_cover_with_real_bus_state()
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadStatusofCurtainSwitchResponse, [CHANNEL, 0])
+        )
+        self.assertIsNotNone(device.bus_state.confirmed_at(device.device_identifier))
 
 
 class TestCoverInitialReadRetry(unittest.IsolatedAsyncioTestCase):
