@@ -110,20 +110,35 @@ SENSOR_MODELS = {
         # this is the same block/opcode shared across both families, not
         # a new one; only the catalog wiring was missing.
         #
-        # sensor_broadcast: also the *same* opcode as the sensors_in_one
+# sensor_broadcast: also the *same* opcode as the sensors_in_one
         # family's own "Sensor broadcast" (BROADCAST_BLOCK, 0x16B3/0x16B5)
         # - frm12in1.cs's own ``chbBroadcast``/``btnBroadcast1_Click``/
         # ``btnBroadcast2_Click`` read/write this exact opcode pair. Live
         # capture against this exact device (100.240) and 100.129 both
         # showed it currently reads **disabled (0)**, unlike every
         # sensors_in_one device captured (all enabled) - exposed here so
-        # it can be tested live (motion's only other update path, the
-        # device's own universal-switch-253 broadcast documented in
-        # motion_uv_switch's comment above, was confirmed NOT firing with
-        # this flag off; whether enabling it activates that broadcast is
-        # what this entity is for testing).
+        # it can be tested live. Tested live: enabling it did *not*
+        # activate the universal-switch-253 motion broadcast documented
+        # in motion_uv_switch's comment above either - that mechanism
+        # remains unconfirmed working on real hardware regardless of this
+        # flag's state; left enabled since it caused no observed harm and
+        # now matches the sensors_in_one family's own default.
+        #
+        # Sensitivity block (0x166E/0x1670, SENSITIVITY_12IN1_BLOCK) - only
+        # PIR sensitivity is exposed here. Range 1..100 matches frm12in1.cs's
+        # sbSensitivity1 HScrollBar (``.Minimum=1``, no ``.Maximum=`` line
+        # so it keeps WinForms' default of 100). Ultrasonic sensitivity
+        # (ULTRASONIC_SENSITIVITY_12IN1) is intentionally left unexposed,
+        # no entity reads it here: this model's own ``capabilities`` tuple
+        # above only confirms temperature/illuminance/motion, no
+        # ultrasonic - same conservative "don't expose a capability with
+        # no live evidence it's physically present" rule already applied
+        # elsewhere in this file. The block's 2-byte length itself is also
+        # decompiled-source-only, not yet live-verified - see
+        # SENSITIVITY_12IN1_BLOCK's own comment in sensor/settings.py.
         sensor_settings={
             "temperature_compensation_12in1": (-10, 10),
+            "pir_sensitivity_12in1": (1, 100),
             "switches": (
                 "temperature_sensor_12in1",
                 "illuminance_sensor_12in1",

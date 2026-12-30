@@ -346,6 +346,33 @@ class OperateCode(Enum):
     ReadSensor12in1Enable = b'\x16\x5E'
     ReadSensor12in1EnableResponse = b'\x16\x5F'
     WriteSensor12in1Enable = b'\x16\x60'
+
+    # 12in1 sensor family's own PIR/ultrasonic sensitivity block. Found in
+    # Sensor_12in1.cs right next to the ParamSensors[0:4] read at opcode
+    # 5697/0x1641 (the same read batch as ReadSensor12in1Compensation
+    # above): read opcode 5742 decimal = 0x166E,
+    # ``AddBufToSndList((byte[]) null, 5742, num3, num4, ...);
+    # Array.Copy(myReceiveTmp.myRevBuf, 26, ParamSensors, 2, 2);`` - 2 bytes
+    # copied into ParamSensors[2] (PIR sensitivity) and ParamSensors[3]
+    # (ultrasonic sensitivity). Same values as
+    # QUERY_12in1_FROM_SETUP_TOOL_8/XX_QUERY_12in1_FROM_SETUP_TOOL_8 below
+    # (Enum alias; that placeholder is this opcode, now resolved, the same
+    # way ReadSensor12in1Enable above resolved _6). Write opcode 5744
+    # decimal = 0x1670 (not previously present anywhere in this file):
+    # same write batch as EnableSensors/ParamSensors[0:2],
+    # ``numArray6 = new byte[2]; Array.Copy(ParamSensors, 2, numArray6, 0,
+    # 2); AddBufToSndList(numArray6, 5744, ...)`` - a 2-byte write, for
+    # once matching the 2-byte read (no WRITE_PAD_LENGTH entry needed,
+    # unlike the other two 12in1 blocks). No confirmed write-ack opcode for
+    # 5744 either - see SensorSettings.write()'s no-ack path, same
+    # approach as ReadSensor12in1Compensation/ReadSensor12in1Enable above.
+    # Length is decompiled-source-only and NOT yet live-verified - see
+    # SENSITIVITY_12IN1_BLOCK's own comment in sensor/settings.py; this
+    # same family has twice before turned out shorter on the wire than the
+    # decompiled source implied.
+    ReadSensor12in1Sensitivity = b'\x16\x6E'
+    ReadSensor12in1SensitivityResponse = b'\x16\x6F'
+    WriteSensor12in1Sensitivity = b'\x16\x70'
     WriteSensorIndicators = b'\xDB\x3C'
     WriteSensorIndicatorsResponse = b'\xDB\x3D'
     # Same values as QUERY_12in1_FROM_SETUP_TOOL_3 below (Enum alias).

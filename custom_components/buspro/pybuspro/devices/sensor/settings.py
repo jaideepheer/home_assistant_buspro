@@ -55,6 +55,17 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     see ``WRITE_PAD_LENGTH`` below for how ``build_write_payload`` zero-
     pads the two bytes a write can't otherwise supply a real value for.
 
+``sensitivity_12in1`` (0x166E/0x1670, 2 bytes)
+    The 12in1 sensor family's PIR/ultrasonic sensitivity, ``b0``/``b1``.
+    UNLIKE the other two 12in1 blocks above, this length has NOT been
+    live-verified against a real device - it is decompiled-source-only
+    (Sensor_12in1.cs's ``Array.Copy(myReceiveTmp.myRevBuf, 26,
+    ParamSensors, 2, 2)``). ``compensation_12in1`` and ``enable_12in1``
+    both turned out shorter on the wire than the decompiled source
+    implied, so treat 2 bytes here with the same suspicion until a live
+    capture confirms or corrects it. See ``SENSITIVITY_12IN1_BLOCK`` and
+    enums.py for the full opcode sourcing.
+
 The other blocks round-trip unchanged, so a write
 echoes the block that was read with only the edited byte changed.
 
@@ -121,6 +132,7 @@ INDICATOR_BLOCK = "indicator"
 CONSTANT_LIGHTING_BLOCK = "constant_lighting"
 COMPENSATION_12IN1_BLOCK = "compensation_12in1"
 ENABLE_12IN1_BLOCK = "enable_12in1"
+SENSITIVITY_12IN1_BLOCK = "sensitivity_12in1"
 
 BLOCKS = {
     PIR_BLOCK: _Block(
@@ -204,6 +216,23 @@ BLOCKS = {
         None,
         7,
     ),
+    # write_response=None: same reasoning as COMPENSATION_12IN1_BLOCK and
+    # ENABLE_12IN1_BLOCK above - no write-ack opcode has been
+    # captured/verified for 0x1670 either.
+    # length=2: decompiled-source-only (Sensor_12in1.cs's
+    # ``Array.Copy(myReceiveTmp.myRevBuf, 26, ParamSensors, 2, 2)``), NOT
+    # yet live-verified against a real device - unlike COMPENSATION_12IN1_
+    # BLOCK and ENABLE_12IN1_BLOCK, which both turned out shorter on the
+    # wire than this same decompiled source implied before a live capture
+    # corrected them. Treat this length with the same suspicion until a
+    # live capture either confirms or corrects it.
+    SENSITIVITY_12IN1_BLOCK: _Block(
+        OperateCode.ReadSensor12in1Sensitivity,
+        OperateCode.ReadSensor12in1SensitivityResponse,
+        OperateCode.WriteSensor12in1Sensitivity,
+        None,
+        2,
+    ),
 }
 
 # Bytes 6..11 and 13 of the PIR block exactly as the Setup Tool writes them.
@@ -281,6 +310,13 @@ ULTRASONIC_SENSOR_12IN1 = "ultrasonic_sensor_12in1"
 DRY_CONTACT_1_12IN1 = "dry_contact_1_12in1"
 DRY_CONTACT_2_12IN1 = "dry_contact_2_12in1"
 UV_SWITCH_1_12IN1 = "uv_switch_1_12in1"
+# SENSITIVITY_12IN1_BLOCK fields - the 12in1 family's own PIR/ultrasonic
+# sensitivity (see SENSITIVITY_12IN1_BLOCK's comment above for the
+# unverified-length caveat). Only PIR_SENSITIVITY_12IN1 is wired into any
+# entity (number.py) - ULTRASONIC_SENSITIVITY_12IN1 is intentionally left
+# unexposed, see catalog/sensor.py's "HDL-MS08M.4C" entry for why.
+PIR_SENSITIVITY_12IN1 = "pir_sensitivity_12in1"
+ULTRASONIC_SENSITIVITY_12IN1 = "ultrasonic_sensitivity_12in1"
 SENSOR_BROADCAST = "sensor_broadcast"
 TEMPERATURE_SENSOR = "temperature_sensor"
 ILLUMINANCE_SENSOR = "illuminance_sensor"
@@ -331,6 +367,16 @@ FIELDS = {
     DRY_CONTACT_1_12IN1: (ENABLE_12IN1_BLOCK, 4, FLAG),
     DRY_CONTACT_2_12IN1: (ENABLE_12IN1_BLOCK, 5, FLAG),
     UV_SWITCH_1_12IN1: (ENABLE_12IN1_BLOCK, 6, FLAG),
+    # frm12in1.cs's sbSensitivity1/sbSensitivity2 HScrollBar controls both
+    # set .Minimum=1 explicitly and never set .Maximum, i.e. they keep
+    # WinForms' documented HScrollBar default Maximum of 100 - so the real
+    # range is 1..100, not 0..100. Deliberately NOT special-cased in the
+    # shared PERCENT kind below (which stays 0..100, as used by every
+    # other PERCENT field): the 1..100 bound is enforced at the entity
+    # level instead, the same way CONSTANT_LIGHTING_KP/KI's (1, 100)
+    # number-entity range already does for a shared-PERCENT field above.
+    PIR_SENSITIVITY_12IN1: (SENSITIVITY_12IN1_BLOCK, 0, PERCENT),
+    ULTRASONIC_SENSITIVITY_12IN1: (SENSITIVITY_12IN1_BLOCK, 1, PERCENT),
 }
 
 _SUCCESS = SuccessOrFailure.Success.value[0]

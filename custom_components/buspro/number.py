@@ -84,6 +84,7 @@ from .pybuspro.devices.sensor import (
     CONSTANT_LIGHTING_MIN_BRIGHTNESS,
     ILLUMINANCE_COMPENSATION,
     PIR_SENSITIVITY,
+    PIR_SENSITIVITY_12IN1,
     TEMPERATURE_COMPENSATION,
     TEMPERATURE_COMPENSATION_12IN1,
 )
@@ -569,6 +570,16 @@ def _sensor_settings_entities(module, hass, config_entry):
                     "Temperature compensation",
                     spec["temperature_compensation_12in1"],
                     "°C",
+                    1,
+                )
+            )
+        if spec.get("pir_sensitivity_12in1"):
+            fields.append(
+                (
+                    PIR_SENSITIVITY_12IN1,
+                    "PIR sensitivity",
+                    spec["pir_sensitivity_12in1"],
+                    PERCENTAGE,
                     1,
                 )
             )
