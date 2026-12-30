@@ -20,7 +20,10 @@ from custom_components.buspro.pybuspro.devices.device import (  # noqa: E402
 )
 from custom_components.buspro.pybuspro.devices.light import Light  # noqa: E402
 from custom_components.buspro.pybuspro.devices.switch import Switch  # noqa: E402
-from custom_components.buspro.pybuspro.helpers.enums import OperateCode  # noqa: E402
+from custom_components.buspro.pybuspro.helpers.enums import (  # noqa: E402
+    OperateCode,
+    PanelACCommand,
+)
 
 DEVICE = (1, 10)
 OTHER_DEVICE = (1, 11)
@@ -244,7 +247,7 @@ class ClimateConfirmationTest(unittest.TestCase):
             if telegram.operate_code != OperateCode.ControlPanelAC:
                 return []
             # Wrong field on the first attempt, the real mode reply on the retry.
-            command = 3 if count == 1 else 2
+            command = 3 if count == 1 else PanelACCommand.MODE.value
             return [_telegram(OperateCode.ControlPanelACResponse, [command, telegram.payload[1]])]
 
         async def scenario():

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Setting an AC's mode could lock the panel instead.** `PanelACCommand.MODE`
+  was `2`, chosen only because it didn't collide with the already-verified
+  `STATUS`/`TEMPERATURE` commands - confirmed against HDL's own official
+  "Panel control" (0xE3D8) opcode documentation, `2` is actually "Lock key
+  of panel", and the real "AC Mode" command is `6`. A panel/AC controller
+  shares one physical address, so sending a mode change sent a lock
+  command instead. `MODE` is now `6`; `LOCK` (`2`) is named explicitly so
+  a future command doesn't guess into it again.
+
 ### Added
 
 - **Shared bus-wide freshness tracking.** Every device now stamps a

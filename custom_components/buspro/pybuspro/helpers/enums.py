@@ -70,15 +70,21 @@ class PanelACCommand(Enum):
     (0xE3DA/0xE3D8) telegram, selecting which Panel AC field the 2-byte
     frame ``[command, value]`` addresses.
 
-    STATUS and TEMPERATURE are established by this integration's existing
-    tests/behaviour. MODE is this fork's own extension to carry the AC
-    operating mode (see ``PanelACMode``): no hardware capture pins down its
-    real byte value, so 2 was picked only because it does not collide with
-    the already-verified STATUS/TEMPERATURE commands.
+    Values confirmed against HDL's own official "Panel control" (0xE3D8/
+    0xE3E8) opcode documentation (operation-codes spec, "6. Panel
+    control"): 2 is "Lock key of panel" (status 0 off / 1 on), 3 is "AC
+    power", 4 is "Cooling Temp", 6 is "AC Mode" (status 0 cooling / 1
+    heating / 2 fan / 3 auto / 4 dehumidify - matches PanelACMode exactly).
+    MODE was previously set to 2 as an unverified guess that happened to
+    collide with LOCK - setting an AC mode on a panel sent a lock/unlock
+    command instead, which is what locked two real panels in the field.
+    LOCK is defined here so a future command doesn't guess into this
+    value again, even though nothing in this fork currently sends it.
     """
-    MODE = 2
+    LOCK = 2
     STATUS = 3
     TEMPERATURE = 4
+    MODE = 6
 
 
 class PanelACMode(Enum):

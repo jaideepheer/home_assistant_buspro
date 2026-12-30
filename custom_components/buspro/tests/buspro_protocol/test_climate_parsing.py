@@ -88,7 +88,9 @@ class TestClimateReadPanelACResponse(unittest.TestCase):
 
     def test_command2_sets_mode(self):
         device = _make_climate()
-        device._telegram_received_cb(_telegram(OperateCode.ReadPanelACResponse, [2, 1]))
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelACCommand.MODE.value, 1])
+        )
         self.assertEqual(device.mode, 1)
 
     def test_command4_sets_temperature(self):
