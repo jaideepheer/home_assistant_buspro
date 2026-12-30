@@ -219,8 +219,25 @@ class SensorSettingsSetupTest(unittest.TestCase):
                 "buspro-2.14-settings-sensor_broadcast",
                 "buspro-2.14-settings-pir_led",
                 "buspro-2.14-settings-status_led",
+                "buspro-2.14-settings-temperature_sensor",
+                "buspro-2.14-settings-illuminance_sensor",
+                "buspro-2.14-settings-pir_sensor",
+                "buspro-2.14-settings-dry_contact_1",
+                "buspro-2.14-settings-dry_contact_2",
             },
         )
+        # uv_switch_1/uv_switch_2/logic_condition stay unexposed: no live
+        # evidence (universal-switch usage, sensor-logic rules) confirms
+        # this generic unit actually uses them, unlike the five enabled
+        # above which match its independently live-confirmed capabilities.
+        self.assertNotIn("buspro-2.14-settings-uv_switch_1", entities)
+        self.assertNotIn("buspro-2.14-settings-uv_switch_2", entities)
+        self.assertNotIn("buspro-2.14-settings-logic_condition", entities)
+
+        pir = entities["buspro-2.14-settings-pir_sensor"]
+        settings = self.settings[(2, 14)]
+        asyncio.run(pir.async_turn_off())
+        settings.write.assert_awaited_once_with("pir_sensor", False)
 
 
 if __name__ == "__main__":

@@ -120,10 +120,38 @@ SENSOR_MODELS = {
             # Sensor broadcast enable and both LED indicator checkboxes are
             # shown unconditionally for every device type in this family's
             # own Setup Tool UI (frm7in1.cs's groupBox12/groupBox3 have no
-            # Visible-gating by device type, unlike e.g. the per-capability
-            # "Enable setting" checkboxes), so these are safe to expose here
-            # without confirming a named model.
-            "switches": ("sensor_broadcast", "pir_led", "status_led"),
+            # Visible-gating by device type), so these are safe to expose
+            # here without confirming a named model.
+            #
+            # temperature_sensor/illuminance_sensor/pir_sensor/dry_contact_1/
+            # dry_contact_2 (ENABLE_BLOCK bytes 0/1/5/6/7) are added here too:
+            # unlike the LED/broadcast checkboxes above, this family's own
+            # Setup Tool UI *does* vary which "Enable setting" checkboxes it
+            # shows per device type (FrmMiniSensor.cs builds a different
+            # checklistSensor item set for each of several device-type
+            # branches) - but exactly these five are independently confirmed
+            # present on this live unit already, by the capabilities tuple
+            # above (temperature/illuminance/motion/both dry contacts read
+            # real values, not the 0xFF "not fitted" sentinel), so exposing
+            # their enable bits is not a guess. uv_switch_1/uv_switch_2/
+            # logic_condition have no such live confirmation (no universal-
+            # switch or sensor-logic-rule usage known for this unit) and
+            # stay unexposed. Byte offsets are confirmed consistent for all
+            # eight fields across both decompiled UIs sharing this opcode
+            # pair (0x161C/0x161E): frm7in1.cs's and FrmMiniSensor.cs's
+            # checklistSensor both map item 0/1 to EnableSensors[0]/[1] and
+            # later items to EnableSensors[5..10] in the same
+            # temperature/illuminance/pir/dry1/dry2/uv1/uv2/logic order.
+            "switches": (
+                "sensor_broadcast",
+                "pir_led",
+                "status_led",
+                "temperature_sensor",
+                "illuminance_sensor",
+                "pir_sensor",
+                "dry_contact_1",
+                "dry_contact_2",
+            ),
         },
     ),
 }
