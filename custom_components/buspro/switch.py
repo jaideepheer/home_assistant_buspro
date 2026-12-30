@@ -165,6 +165,18 @@ SENSOR_SETTING_SWITCH_NAMES = {
     "status_led": "Working status LED",
     "pir_led": "PIR LED",
     "constant_lighting": "Constant lighting",
+    # ENABLE_12IN1_BLOCK (12in1 sensor family's own "Enable sensors" -
+    # different opcode/byte layout than the sensors_in_one fields above,
+    # see pybuspro/devices/sensor/settings.py).
+    "temperature_sensor_12in1": "Enable temperature sensor",
+    "illuminance_sensor_12in1": "Enable brightness sensor",
+    "pir_sensor_12in1": "Enable PIR sensor",
+    "ultrasonic_sensor_12in1": "Enable ultrasonic sensor",
+    "dry_contact_1_12in1": "Enable dry contact 1",
+    "dry_contact_2_12in1": "Enable dry contact 2",
+    "uv_switch_1_12in1": "Enable UV switch 1",
+    "uv_switch_2_12in1": "Enable UV switch 2",
+    "logic_condition_12in1": "Logic status as condition",
 }
 
 

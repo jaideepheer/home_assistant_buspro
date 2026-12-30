@@ -319,6 +319,28 @@ class OperateCode(Enum):
     ReadSensor12in1Compensation = b'\x16\x41'
     ReadSensor12in1CompensationResponse = b'\x16\x42'
     WriteSensor12in1Compensation = b'\x16\x43'
+
+    # 12in1 sensor family's own "Enable sensors" block - the 12in1
+    # counterpart of ENABLE_BLOCK above (sensors-in-one family, different
+    # opcode and byte layout). Same values as
+    # QUERY_12in1_FROM_SETUP_TOOL_6/XX_QUERY_12in1_FROM_SETUP_TOOL_6 below
+    # (Enum alias; that placeholder is this opcode, now resolved). Found in
+    # the decompiled HDL Buspro Setup Tool's Sensor_12in1.cs: read opcode
+    # 5726 decimal, a 9-byte ``EnableSensors`` array; write opcode 5728
+    # decimal, same 9 bytes with no leading header byte
+    # (Sensor_12in1.cs:216, ``Array.Copy(EnableSensors,0,numArray4,0,9);
+    # AddBufToSndList(numArray4, 5728, ...)``). Byte layout confirmed from
+    # frm12in1.cs's UI bindings (lines ~1463-1481): index0 temperature,
+    # index1 illuminance, index2 PIR/motion, index3 ultrasonic, index4/5
+    # dry contact 1/2, index6/7 UV switch 1/2, index8 logic condition -
+    # a different layout than ENABLE_BLOCK's (PIR there is index5, not
+    # index2; genuinely different hardware/firmware families). No write-ack
+    # opcode captured/verified yet for this block - see
+    # ENABLE_12IN1_BLOCK's own comment in sensor/settings.py for how
+    # write() handles that, same approach as COMPENSATION_12IN1_BLOCK.
+    ReadSensor12in1Enable = b'\x16\x5E'
+    ReadSensor12in1EnableResponse = b'\x16\x5F'
+    WriteSensor12in1Enable = b'\x16\x60'
     WriteSensorIndicators = b'\xDB\x3C'
     WriteSensorIndicatorsResponse = b'\xDB\x3D'
     # Same values as QUERY_12in1_FROM_SETUP_TOOL_3 below (Enum alias).

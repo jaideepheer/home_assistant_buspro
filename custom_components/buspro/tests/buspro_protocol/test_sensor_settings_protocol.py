@@ -25,9 +25,11 @@ from pybuspro.devices.sensor import (  # noqa: E402
     LOGIC_CONDITION,
     PIR_LED,
     PIR_SENSOR,
+    PIR_SENSOR_12IN1,
     SENSOR_BROADCAST,
     STATUS_LED,
     TEMPERATURE_SENSOR,
+    TEMPERATURE_SENSOR_12IN1,
     UV_SWITCH_1,
     UV_SWITCH_2,
     PIR_SENSITIVITY,
@@ -450,6 +452,57 @@ class Compensation12in1Test(unittest.IsolatedAsyncioTestCase):
             [
                 OperateCode.WriteSensor12in1Compensation,
                 OperateCode.ReadSensor12in1Compensation,
+            ],
+        )
+
+
+class Enable12in1Test(unittest.IsolatedAsyncioTestCase):
+    """12in1 family's own "Enable sensors" block (0x165E/0x1660) - the
+    12in1 counterpart of ENABLE_BLOCK above, a different opcode and byte
+    layout (PIR is index 2 here, not index 5). Same no-confirmed-ack
+    write() path as Compensation12in1Test above - see enums.py."""
+
+    MS08M = (2, 13)
+    # [success, temp, illum, pir, ultrasonic, dry1, dry2, uv1, uv2, logic]
+    READ = [0xF8, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+
+    async def asyncSetUp(self):
+        self.bus = _Bus()
+        import pybuspro.devices.sensor.settings as settings_module
+
+        self._settings_module = settings_module
+        self._original_delay = settings_module._NO_ACK_REREAD_DELAY_SECONDS
+        settings_module._NO_ACK_REREAD_DELAY_SECONDS = 0
+        self.addCleanup(
+            setattr,
+            settings_module,
+            "_NO_ACK_REREAD_DELAY_SECONDS",
+            self._original_delay,
+        )
+        self.settings = SensorSettings(self.bus, self.MS08M)
+        self.addCleanup(self.settings.close)
+
+    def test_read_response_decodes_pir_at_index_2(self):
+        self.settings._telegram_received_cb(
+            _telegram(OperateCode.ReadSensor12in1EnableResponse, self.READ, self.MS08M)
+        )
+        self.assertTrue(self.settings.value(TEMPERATURE_SENSOR_12IN1))
+        self.assertFalse(self.settings.value(PIR_SENSOR_12IN1))
+
+    async def test_write_does_not_wait_for_an_ack(self):
+        self.settings._telegram_received_cb(
+            _telegram(OperateCode.ReadSensor12in1EnableResponse, self.READ, self.MS08M)
+        )
+        result = await self.settings.write(PIR_SENSOR_12IN1, True)
+        await asyncio.sleep(0)
+        self.assertTrue(result)
+        self.assertTrue(self.settings.value(PIR_SENSOR_12IN1))
+        codes = [t.operate_code for t in self.bus.network_interface.telegrams]
+        self.assertEqual(
+            codes,
+            [
+                OperateCode.WriteSensor12in1Enable,
+                OperateCode.ReadSensor12in1Enable,
             ],
         )
 

@@ -33,6 +33,11 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     block has no confirmed write-ack opcode and what ``write()`` does
     about that.
 
+``enable_12in1`` (0x165E/0x1660, 9 bytes)
+    The 12in1 sensor family's own "Enable sensors" block - the 12in1
+    counterpart of ``enable`` above, different opcode and byte layout
+    (PIR is index 2 here, not index 5). See ``FIELDS`` and enums.py.
+
 The other blocks round-trip unchanged, so a write
 echoes the block that was read with only the edited byte changed.
 
@@ -91,6 +96,7 @@ BROADCAST_BLOCK = "broadcast"
 INDICATOR_BLOCK = "indicator"
 CONSTANT_LIGHTING_BLOCK = "constant_lighting"
 COMPENSATION_12IN1_BLOCK = "compensation_12in1"
+ENABLE_12IN1_BLOCK = "enable_12in1"
 
 BLOCKS = {
     PIR_BLOCK: _Block(
@@ -158,6 +164,17 @@ BLOCKS = {
         None,
         1,
     ),
+    # write_response=None: same reasoning as COMPENSATION_12IN1_BLOCK above
+    # - no write-ack opcode has been captured/verified yet for this block
+    # either, so write() takes the same "assume success, confirm on the
+    # next scheduled read" path rather than guessing an ack opcode.
+    ENABLE_12IN1_BLOCK: _Block(
+        OperateCode.ReadSensor12in1Enable,
+        OperateCode.ReadSensor12in1EnableResponse,
+        OperateCode.WriteSensor12in1Enable,
+        None,
+        9,
+    ),
 }
 
 # Bytes 6..11 and 13 of the PIR block exactly as the Setup Tool writes them.
@@ -174,6 +191,20 @@ ILLUMINANCE_COMPENSATION = "illuminance_compensation"
 # see COMPENSATION_12IN1_BLOCK's own comment.
 TEMPERATURE_COMPENSATION_12IN1 = "temperature_compensation_12in1"
 PIR_SENSITIVITY = "pir_sensitivity"
+# ENABLE_12IN1_BLOCK fields - the 12in1 family's own "Enable sensors"
+# checkboxes (see ENABLE_12IN1_BLOCK's comment above for the byte layout,
+# which differs from ENABLE_BLOCK's). Distinct field names from the
+# sensors-in-one ones above since FIELDS is one flat, module-wide table
+# and a field name can only point at one block.
+TEMPERATURE_SENSOR_12IN1 = "temperature_sensor_12in1"
+ILLUMINANCE_SENSOR_12IN1 = "illuminance_sensor_12in1"
+PIR_SENSOR_12IN1 = "pir_sensor_12in1"
+ULTRASONIC_SENSOR_12IN1 = "ultrasonic_sensor_12in1"
+DRY_CONTACT_1_12IN1 = "dry_contact_1_12in1"
+DRY_CONTACT_2_12IN1 = "dry_contact_2_12in1"
+UV_SWITCH_1_12IN1 = "uv_switch_1_12in1"
+UV_SWITCH_2_12IN1 = "uv_switch_2_12in1"
+LOGIC_CONDITION_12IN1 = "logic_condition_12in1"
 SENSOR_BROADCAST = "sensor_broadcast"
 TEMPERATURE_SENSOR = "temperature_sensor"
 ILLUMINANCE_SENSOR = "illuminance_sensor"
@@ -217,6 +248,15 @@ FIELDS = {
     CONSTANT_LIGHTING_CYCLE: (CONSTANT_LIGHTING_BLOCK, 7, TENTHS),
     CONSTANT_LIGHTING_MIN_BRIGHTNESS: (CONSTANT_LIGHTING_BLOCK, 8, PERCENT),
     TEMPERATURE_COMPENSATION_12IN1: (COMPENSATION_12IN1_BLOCK, 0, SIGNED),
+    TEMPERATURE_SENSOR_12IN1: (ENABLE_12IN1_BLOCK, 0, FLAG),
+    ILLUMINANCE_SENSOR_12IN1: (ENABLE_12IN1_BLOCK, 1, FLAG),
+    PIR_SENSOR_12IN1: (ENABLE_12IN1_BLOCK, 2, FLAG),
+    ULTRASONIC_SENSOR_12IN1: (ENABLE_12IN1_BLOCK, 3, FLAG),
+    DRY_CONTACT_1_12IN1: (ENABLE_12IN1_BLOCK, 4, FLAG),
+    DRY_CONTACT_2_12IN1: (ENABLE_12IN1_BLOCK, 5, FLAG),
+    UV_SWITCH_1_12IN1: (ENABLE_12IN1_BLOCK, 6, FLAG),
+    UV_SWITCH_2_12IN1: (ENABLE_12IN1_BLOCK, 7, FLAG),
+    LOGIC_CONDITION_12IN1: (ENABLE_12IN1_BLOCK, 8, FLAG),
 }
 
 _SUCCESS = SuccessOrFailure.Success.value[0]

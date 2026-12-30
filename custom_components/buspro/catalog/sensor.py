@@ -73,12 +73,26 @@ SENSOR_MODELS = {
         capabilities=("temperature", "illuminance", "motion"),
         # Compensation block (0x1641/0x1643) - a different opcode than the
         # "sensors_in_one" family's 0x1600 (see sensor/settings.py's
-        # COMPENSATION_12IN1_BLOCK). Ranges match the Setup Tool's own
-        # Sensor_12in1 UI scroll-bar Minimum/Maximum (sbSensitivity4/3 in
-        # frm12in1.cs): temperature -10..10, illuminance -100..100.
+        # COMPENSATION_12IN1_BLOCK). Range matches the Setup Tool's own
+        # Sensor_12in1 UI scroll-bar Minimum/Maximum (sbSensitivity4 in
+        # frm12in1.cs): temperature -10..10. No illuminance_compensation_
+        # 12in1 here: live capture showed the real response is only 1 byte
+        # (see COMPENSATION_12IN1_BLOCK's own comment) - there is no second
+        # field to expose.
+        #
+        # Enable-sensors block (0x165E/0x1660, ENABLE_12IN1_BLOCK) - only
+        # the three switches matching this model's own confirmed
+        # ``capabilities`` tuple above are exposed; ultrasonic/dry contact/
+        # UV switch/logic condition have no live confirmation they exist
+        # on this unit and stay unexposed, same conservative rule as the
+        # generic "HDL Buspro Multisensor" entry below.
         sensor_settings={
             "temperature_compensation_12in1": (-10, 10),
-            "illuminance_compensation_12in1": (-100, 100),
+            "switches": (
+                "temperature_sensor_12in1",
+                "illuminance_sensor_12in1",
+                "pir_sensor_12in1",
+            ),
         },
     ),
     "HDL-MS12M.4C": DeviceSpec(

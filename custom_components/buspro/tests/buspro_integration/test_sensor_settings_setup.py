@@ -240,6 +240,30 @@ class SensorSettingsSetupTest(unittest.TestCase):
         asyncio.run(pir.async_turn_off())
         settings.write.assert_awaited_once_with("pir_sensor", False)
 
+    def test_ms08m_12in1_enable_switches_follow_model_capabilities(self):
+        entities = self._entities(
+            [_device("2.13", "HDL-MS08M.4C")], platform="switch"
+        )
+        self.assertEqual(
+            set(entities),
+            {
+                "buspro-2.13-settings-temperature_sensor_12in1",
+                "buspro-2.13-settings-illuminance_sensor_12in1",
+                "buspro-2.13-settings-pir_sensor_12in1",
+            },
+        )
+        # ultrasonic/dry contact/UV switch/logic condition stay unexposed:
+        # this model's own ``capabilities`` tuple only confirms
+        # temperature/illuminance/motion, same conservative rule as the
+        # generic multisensor test above.
+        self.assertNotIn("buspro-2.13-settings-ultrasonic_sensor_12in1", entities)
+        self.assertNotIn("buspro-2.13-settings-dry_contact_1_12in1", entities)
+
+        pir = entities["buspro-2.13-settings-pir_sensor_12in1"]
+        settings = self.settings[(2, 13)]
+        asyncio.run(pir.async_turn_on())
+        settings.write.assert_awaited_once_with("pir_sensor_12in1", True)
+
 
 if __name__ == "__main__":
     unittest.main()
