@@ -298,22 +298,24 @@ class OperateCode(Enum):
     WriteSensorBroadcast = b'\x16\xB5'
     WriteSensorBroadcastResponse = b'\x16\xB6'
 
-    # 12in1 sensor family's own temperature/illuminance compensation block -
-    # a *different* opcode than the sensors-in-one PIR_BLOCK above, found in
+    # 12in1 sensor family's own temperature compensation block - a
+    # *different* opcode than the sensors-in-one PIR_BLOCK above, found in
     # HDL Buspro Setup Tool's Sensor_12in1.cs (opcode 5697 decimal), not in
-    # the official opcode PDF. Confirmed only as a real, live-captured opcode
-    # (not previously decoded anywhere in this fork - an earlier rescan
-    # pass's "XX_QUERY_12in1_FROM_SETUP_TOOL_7" docstring placeholder at the
-    # same numeric value is unrelated dead text, not evidence either way).
-    # Response is ``[success, temp_compensation, illuminance_compensation,
-    # b2, b3]`` (same sign-magnitude encoding as PIR_BLOCK - see
-    # sensor/settings.py's SIGNED kind); b2/b3 are unrelated sensitivity
-    # fields this fork does not decode. The write-side acknowledgement
-    # opcode could not be confirmed from source without risking a collision
-    # with the real BroadcastSensorStatusResponse (0x1644 is the next
-    # sequential value and already means something else for this same
-    # device) - see Sensor12in1CompensationBlock's write(), which does not
-    # depend on a specific ack opcode for this reason.
+    # the official opcode PDF. Decompiled source implied a 4-byte response
+    # (temp/illuminance/b2/b3); live capture against two real devices
+    # (100.240, 100.129) showed only 1 data byte actually comes back -
+    # see COMPENSATION_12IN1_BLOCK's own comment in sensor/settings.py.
+    # Live write test (Sons Room, 100.240, reversible) confirmed the write
+    # genuinely works end-to-end (value round-tripped through a real
+    # write + re-read) and confirmed the write IS acknowledged - with a
+    # directed single-byte [0xF8] reply on opcode 0x1644, which collides
+    # with the real BroadcastSensorStatusResponse (same device, same
+    # opcode, different meaning). Deliberately not wired as a formal ack
+    # for that reason: a genuine broadcast arriving while a write is
+    # pending would be misread as a failed ack (its payload[0] is a raw
+    # temperature byte, which realistically never equals 0xF8). See
+    # SensorSettings.write()'s no-ack path instead, already proven to
+    # work via that same live test.
     ReadSensor12in1Compensation = b'\x16\x41'
     ReadSensor12in1CompensationResponse = b'\x16\x42'
     WriteSensor12in1Compensation = b'\x16\x43'

@@ -134,11 +134,14 @@ BLOCKS = {
         OperateCode.WriteConstantLightingResponse,
         9,
     ),
-    # write_response=None: the real ack opcode could not be confirmed
-    # without risking a collision with BroadcastSensorStatusResponse - see
-    # enums.py. write() below treats a None write_response as "assume
-    # success, let the next scheduled read confirm it" instead of waiting
-    # on an ack that may never come under this name.
+    # write_response=None: a live write test (Sons Room, 100.240, see
+    # enums.py) confirmed the real ack opcode genuinely collides with
+    # BroadcastSensorStatusResponse (0x1644, same device, different
+    # meaning) - deliberately left unwired to avoid a stray broadcast
+    # being misread as a failed ack. write() below treats a None
+    # write_response as "assume success, let the next scheduled read
+    # confirm it" instead - the same live test confirmed this path
+    # already works end-to-end (write took effect, re-read matched it).
     # length=1, not the 4 the decompiled Sensor_12in1.cs implied: live
     # capture against two real devices (100.240, 100.129) both answered
     # with exactly [success, 0] - one data byte, not four. Either this
