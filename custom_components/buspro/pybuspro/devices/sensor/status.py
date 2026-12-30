@@ -4,7 +4,7 @@ import logging
 # from ..helpers.generics import Generics
 from ..control import _ReadSensorStatus, _ReadStatusOfUniversalSwitch, _ReadStatusOfChannels, _ReadFloorHeatingStatus, \
     _ReadDryContactStatus, _ReadSensorsInOneStatus
-from ..device import Device, startup_read_delay
+from ..device import Device, read_until_answered, startup_read_delay
 from ...helpers.enums import *
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,9 +33,16 @@ class Sensor(Device):
         self._universal_switch_status = OnOffStatus.OFF
         self._channel_status = 0
         self._switch_status = 0
+        self._closed = False
 
         self.register_telegram_received_cb(self._telegram_received_cb)
-        self._initial_read_task = self._call_read_current_status_of_sensor(run_from_init=True)
+        self._call_read_current_status_of_sensor(run_from_init=True)
+
+    def _mark_updated(self):
+        """Record that a status telegram arrived (stops the startup retry) and
+        tell entities to refresh."""
+        self._status_received = True
+        self._call_device_updated()
 
     def _telegram_received_cb(self, telegram):
         # Several branches index fixed payload offsets; a short/malformed frame
@@ -60,7 +67,7 @@ class Sensor(Device):
             self._dry_contact_2_status = telegram.payload[7]
             if success_or_fail == SuccessOrFailure.Success.value[0]:
                 self._brightness = (brightness_high << 8) | brightness_low
-                self._call_device_updated()
+                self._mark_updated()
 
         elif telegram.operate_code == OperateCode.ReadSensorsInOneStatusResponse:
             if len(telegram.payload) < 10:
@@ -82,7 +89,7 @@ class Sensor(Device):
             brightness_low = telegram.payload[3]
             self._brightness = (brightness_high << 8) | brightness_low
 
-            self._call_device_updated()
+            self._mark_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusResponse:
             self._current_temperature = telegram.payload[0]
@@ -93,7 +100,7 @@ class Sensor(Device):
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
             self._brightness = (brightness_high << 8) | brightness_low
-            self._call_device_updated()
+            self._mark_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusAutoResponse:
             self._current_temperature = telegram.payload[0]
@@ -105,15 +112,15 @@ class Sensor(Device):
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
             self._brightness = (brightness_high << 8) | brightness_low
-            self._call_device_updated()
+            self._mark_updated()
 
         elif telegram.operate_code == OperateCode.ReadFloorHeatingStatusResponse:
             self._current_temperature = telegram.payload[1]
-            self._call_device_updated()
+            self._mark_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
             self._current_temperature = telegram.payload[1]
-            self._call_device_updated()
+            self._mark_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastLuminanceResponse:
             # 0xE441: periodic lux broadcast from sensors-in-one devices.
@@ -125,7 +132,7 @@ class Sensor(Device):
                 and self._is_from_device(telegram)
             ):
                 self._brightness = (telegram.payload[2] << 8) | telegram.payload[3]
-                self._call_device_updated()
+                self._mark_updated()
 
         elif telegram.operate_code == OperateCode.ReadStatusOfUniversalSwitchResponse:
             switch_number = telegram.payload[0]
@@ -138,7 +145,7 @@ class Sensor(Device):
             if self._update_motion_from_uv(telegram, switch_number, universal_switch_status):
                 updated = True
             if updated:
-                self._call_device_updated()
+                self._mark_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastStatusOfUniversalSwitch:
             payload = telegram.payload
@@ -165,7 +172,7 @@ class Sensor(Device):
             ):
                 updated = True
             if updated:
-                self._call_device_updated()
+                self._mark_updated()
 
         elif telegram.operate_code == OperateCode.UniversalSwitchControlResponse:
             switch_number = telegram.payload[0]
@@ -173,9 +180,9 @@ class Sensor(Device):
 
             if switch_number == self._universal_switch_number:
                 self._universal_switch_status = universal_switch_status
-                self._call_device_updated()
+                self._mark_updated()
             elif self._update_motion_from_uv(telegram, switch_number, universal_switch_status):
-                self._call_device_updated()
+                self._mark_updated()
 
         elif telegram.operate_code == OperateCode.ReadStatusOfChannelsResponse:
             if self._channel_number is None:
@@ -183,18 +190,18 @@ class Sensor(Device):
                 return
             if self._channel_number <= telegram.payload[0]:
                 self._channel_status = telegram.payload[self._channel_number]
-                self._call_device_updated()
+                self._mark_updated()
 
         elif telegram.operate_code == OperateCode.SingleChannelControlResponse:
             if self._channel_number == telegram.payload[0]:
                 # if telegram.payload[1] == SuccessOrFailure.Success::
                 self._channel_status = telegram.payload[2]
-                self._call_device_updated()
+                self._mark_updated()
 
         elif telegram.operate_code == OperateCode.ReadDryContactStatusResponse:
             if self._switch_number == telegram.payload[1]:
                 self._switch_status = telegram.payload[2]
-                self._call_device_updated()
+                self._mark_updated()
 
     def _is_response_for_client(self, telegram):
         return tuple(telegram.target_address or ()) == self._buspro.client_address
@@ -317,10 +324,10 @@ class Sensor(Device):
         return f"{self._device_address}-{self._universal_switch_number}-{self._channel_number}-{self._switch_number}"
 
     def close(self):
-        """Detach this device from the bus and cancel its pending initial read."""
-        if self._initial_read_task is not None and not self._initial_read_task.done():
-            self._initial_read_task.cancel()
-        self._initial_read_task = None
+        """Detach this device from the bus and cancel pending tasks."""
+        if self._closed:
+            return
+        self._closed = True
         super().close()
         try:
             self.unregister_telegram_received_cb(self._telegram_received_cb)
@@ -330,8 +337,10 @@ class Sensor(Device):
     def _call_read_current_status_of_sensor(self, run_from_init=False):
 
         async def read_current_status_of_sensor():
-            if run_from_init:
-                await asyncio.sleep(startup_read_delay(self._device_address, base=5))
-            await self.read_sensor_status()
+            if not run_from_init:
+                await self.read_sensor_status()
+                return
+            await asyncio.sleep(startup_read_delay(self._device_address, base=5))
+            await read_until_answered(self.read_sensor_status, lambda: self._status_received)
 
-        return asyncio.ensure_future(read_current_status_of_sensor())
+        self._spawn(read_current_status_of_sensor())

@@ -412,5 +412,35 @@ class TestSensorReadFloorHeatingStatusResponseInSensorContext(unittest.TestCase)
         sensor._call_device_updated.assert_called_once()
 
 
+class TestSensorInitialReadRetry(unittest.IsolatedAsyncioTestCase):
+    """A lost startup read is repeated until the sensor answers (shared
+    device.read_until_answered, same mechanism already proven for Light/
+    Cover/UniversalSwitch/etc.)."""
+
+    async def test_read_repeats_until_status_received(self):
+        import asyncio
+        from custom_components.buspro.pybuspro.devices.sensor import status as sensor_module
+        from custom_components.buspro.pybuspro.devices import device as device_module
+
+        sensor = _make_sensor_universal(switch_number=3)
+        sensor._pending_tasks.clear()
+        sensor.close()
+        sensor._closed = False
+        sensor._status_received = False
+        calls = []
+
+        async def fake_read():
+            calls.append(None)
+            if len(calls) == 3:
+                sensor._status_received = True
+
+        sensor.read_sensor_status = fake_read
+        with patch.object(sensor_module, "startup_read_delay", return_value=0), \
+                patch.object(device_module, "STARTUP_READ_RETRY_DELAYS", (0, 0, 0, 0, 0)):
+            sensor._call_read_current_status_of_sensor(run_from_init=True)
+            await asyncio.gather(*sensor._pending_tasks)
+        self.assertEqual(len(calls), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
