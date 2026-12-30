@@ -6,6 +6,10 @@ from typing import Dict, Optional, List
 from homeassistant.components.climate import (
     ClimateEntity,
     ClimateEntityFeature,
+    FAN_AUTO,
+    FAN_HIGH,
+    FAN_MEDIUM,
+    FAN_LOW,
     HVACMode,
     HVACAction,
 )
@@ -297,6 +301,34 @@ _HVAC_MODE_TO_ACTION: Dict[HVACMode, HVACAction] = {
     HVACMode.DRY: HVACAction.DRYING,
 }
 
+# Each hvac mode's own setpoint on the wire (PanelACCommand), and the
+# Climate device method that writes it; FAN_ONLY has none, so it is
+# simply absent from both maps.
+_HVAC_MODE_TO_AC_TEMP_FIELD: Dict[HVACMode, str] = {
+    HVACMode.COOL: "normal_temperature",
+    HVACMode.HEAT: "heating_temperature",
+    HVACMode.AUTO: "auto_temperature",
+    HVACMode.DRY: "dry_temperature",
+}
+_HVAC_MODE_TO_AC_TEMP_CONTROL: Dict[HVACMode, str] = {
+    HVACMode.COOL: "control_ac_temperature",
+    HVACMode.HEAT: "control_ac_heating_temperature",
+    HVACMode.AUTO: "control_ac_auto_temperature",
+    HVACMode.DRY: "control_ac_dry_temperature",
+}
+
+# AC fan speed byte (PanelACCommand.FAN_SPEED) <-> HA fan_mode, in both
+# directions.
+_AC_FAN_SPEED_TO_HA_FAN_MODE: Dict[int, str] = {
+    0: FAN_AUTO,
+    1: FAN_HIGH,
+    2: FAN_MEDIUM,
+    3: FAN_LOW,
+}
+_HA_FAN_MODE_TO_AC_FAN_SPEED: Dict[str, int] = {
+    ha_mode: speed for speed, ha_mode in _AC_FAN_SPEED_TO_HA_FAN_MODE.items()
+}
+
 
 class BusproACClimate(_BusproClimateBase):
     def __init__(
@@ -330,10 +362,29 @@ class BusproACClimate(_BusproClimateBase):
             ClimateEntityFeature.TARGET_TEMPERATURE
             | ClimateEntityFeature.TURN_OFF
             | ClimateEntityFeature.TURN_ON
+            | ClimateEntityFeature.FAN_MODE
         )
         # None means every PanelACMode (the pre-existing behaviour, kept as
         # the default so an unconfigured unit is unaffected).
         self._supported_ac_modes = supported_hvac_modes
+
+    @property
+    def fan_mode(self) -> Optional[str]:
+        return _AC_FAN_SPEED_TO_HA_FAN_MODE.get(self._device.fan_speed)
+
+    @property
+    def fan_modes(self) -> List[str]:
+        return list(_AC_FAN_SPEED_TO_HA_FAN_MODE.values())
+
+    async def async_set_fan_mode(self, fan_mode: str) -> None:
+        fan_speed = _HA_FAN_MODE_TO_AC_FAN_SPEED.get(fan_mode)
+        if fan_speed is None:
+            _LOGGER.error("Unsupported AC fan mode: %s", fan_mode)
+            return
+        control = ControlPanelAC()
+        control.fan_speed = fan_speed
+        await self._async_send(self._device.control_ac_fan_speed(control))
+        self.async_write_ha_state()
 
     @property
     def hvac_action(self) -> HVACAction:
@@ -400,9 +451,18 @@ class BusproACClimate(_BusproClimateBase):
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             return
+        # Each hvac mode keeps its own setpoint on the wire; FAN_ONLY (and
+        # OFF) has none, so there is nothing to write.
+        control_method = _HVAC_MODE_TO_AC_TEMP_CONTROL.get(self.hvac_mode)
+        if control_method is None:
+            return
         control = ControlPanelAC()
-        control.normal_temperature = int(round(temperature))
-        await self._async_send(self._device.control_ac_temperature(control))
+        setattr(
+            control,
+            _HVAC_MODE_TO_AC_TEMP_FIELD[self.hvac_mode],
+            int(round(temperature)),
+        )
+        await self._async_send(getattr(self._device, control_method)(control))
         self.async_write_ha_state()
 
 

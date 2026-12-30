@@ -38,6 +38,7 @@ class _ClimateEntityFeature:
     PRESET_MODE = 2
     TURN_OFF = 4
     TURN_ON = 8
+    FAN_MODE = 16
 
 
 class _ClimateEntity:
@@ -65,6 +66,10 @@ def _fake_climate_module():
     module.ClimateEntityFeature = _ClimateEntityFeature
     module.ClimateEntity = _ClimateEntity
     module.PLATFORM_SCHEMA = _FakeSchema()
+    module.FAN_AUTO = "auto"
+    module.FAN_HIGH = "high"
+    module.FAN_MEDIUM = "medium"
+    module.FAN_LOW = "low"
     return module
 
 
@@ -109,11 +114,16 @@ class _FakeACDevice:
         self.mode = None
         self.temperature = 24
         self.target_temperature = 24
+        self.fan_speed = None
         self.device_identifier = "1.10"
         self.read_status = AsyncMock()
         self.control_ac_status = MagicMock(side_effect=self._set_status)
         self.control_ac_mode = MagicMock(side_effect=self._set_mode)
         self.control_ac_temperature = AsyncMock()
+        self.control_ac_heating_temperature = AsyncMock()
+        self.control_ac_auto_temperature = AsyncMock()
+        self.control_ac_dry_temperature = AsyncMock()
+        self.control_ac_fan_speed = MagicMock(side_effect=self._set_fan_speed)
         self.register_device_updated_cb = MagicMock()
         self.unregister_device_updated_cb = MagicMock()
         self.close = MagicMock()
@@ -124,6 +134,9 @@ class _FakeACDevice:
 
     async def _set_mode(self, control):
         self.mode = control.mode
+
+    async def _set_fan_speed(self, control):
+        self.fan_speed = control.fan_speed
 
 
 class BusproACClimateTest(unittest.TestCase):
@@ -265,6 +278,73 @@ class BusproACClimateTest(unittest.TestCase):
         asyncio.run(entity.async_set_hvac_mode("potato"))
         device.control_ac_status.assert_not_called()
         device.control_ac_mode.assert_not_called()
+
+    # -- mode-specific temperature setpoints -----------------------------
+
+    def test_set_temperature_writes_the_field_for_the_current_hvac_mode(self):
+        """A prior real bug always wrote the cool setpoint regardless of
+        hvac_mode; each mode must now write its own field."""
+        entity, device = self._entity()
+        HVACMode = self.climate.HVACMode
+        cases = [
+            (0, HVACMode.COOL, device.control_ac_temperature, "normal_temperature"),
+            (1, HVACMode.HEAT, device.control_ac_heating_temperature, "heating_temperature"),
+            (3, HVACMode.AUTO, device.control_ac_auto_temperature, "auto_temperature"),
+            (4, HVACMode.DRY, device.control_ac_dry_temperature, "dry_temperature"),
+        ]
+        for byte_value, ha_mode, control_mock, field in cases:
+            device.is_on = True
+            device.mode = byte_value
+            self.assertEqual(entity.hvac_mode, ha_mode)
+            control_mock.reset_mock()
+
+            asyncio.run(entity.async_set_temperature(temperature=21))
+
+            control_mock.assert_awaited_once()
+            sent_control = control_mock.call_args.args[0]
+            self.assertEqual(getattr(sent_control, field), 21)
+
+    def test_set_temperature_fan_only_is_a_no_op(self):
+        """FAN_ONLY has no setpoint on the wire - must not write anything."""
+        entity, device = self._entity()
+        device.is_on = True
+        device.mode = 2  # FAN_ONLY
+        asyncio.run(entity.async_set_temperature(temperature=21))
+        device.control_ac_temperature.assert_not_awaited()
+        device.control_ac_heating_temperature.assert_not_awaited()
+        device.control_ac_auto_temperature.assert_not_awaited()
+        device.control_ac_dry_temperature.assert_not_awaited()
+
+    # -- fan mode ----------------------------------------------------------
+
+    def test_fan_modes_lists_all_four(self):
+        entity, _ = self._entity()
+        self.assertEqual(entity.fan_modes, ["auto", "high", "medium", "low"])
+
+    def test_fan_mode_decodes_each_byte(self):
+        entity, device = self._entity()
+        expected = {0: "auto", 1: "high", 2: "medium", 3: "low"}
+        for byte_value, ha_fan_mode in expected.items():
+            device.fan_speed = byte_value
+            self.assertEqual(entity.fan_mode, ha_fan_mode)
+
+    def test_fan_mode_unknown_is_none(self):
+        entity, device = self._entity()
+        device.fan_speed = None
+        self.assertIsNone(entity.fan_mode)
+
+    def test_set_fan_mode_round_trips_all_four(self):
+        entity, device = self._entity()
+        expected_byte = {"auto": 0, "high": 1, "medium": 2, "low": 3}
+        for ha_fan_mode, byte_value in expected_byte.items():
+            asyncio.run(entity.async_set_fan_mode(ha_fan_mode))
+            self.assertEqual(device.fan_speed, byte_value)
+            self.assertEqual(entity.fan_mode, ha_fan_mode)
+
+    def test_set_fan_mode_unsupported_logs_and_does_not_send(self):
+        entity, device = self._entity()
+        asyncio.run(entity.async_set_fan_mode("potato"))
+        device.control_ac_fan_speed.assert_not_called()
 
     def test_turn_on_restores_the_last_known_mode(self):
         """A prior status read reported heat; turning back on must not

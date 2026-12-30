@@ -11,6 +11,7 @@ ensure_homeassistant_stubs()
 from custom_components.buspro.pybuspro.core.telegram import Telegram
 from custom_components.buspro.pybuspro.helpers.enums import (
     OperateCode,
+    PanelACCommand,
     PanelControlCommand,
 )
 from custom_components.buspro.pybuspro.devices.panel_control import PanelControl
@@ -139,8 +140,40 @@ class TestPanelControlReadPanelACResponse(unittest.TestCase):
         lock = _make_panel_control("lock")
         backlight_on = _make_panel_control("backlight_on")
         backlight_level = _make_panel_control("backlight_level")
-        identifiers = {lock.device_identifier, backlight_on.device_identifier, backlight_level.device_identifier}
-        self.assertEqual(len(identifiers), 3)
+        lock_ac = _make_panel_control("lock_ac")
+        identifiers = {
+            lock.device_identifier,
+            backlight_on.device_identifier,
+            backlight_level.device_identifier,
+            lock_ac.device_identifier,
+        }
+        self.assertEqual(len(identifiers), 4)
+
+    def test_lock_ac_command_sets_value_true(self):
+        """PanelACCommand.LOCK_AC (12) - the AC-panel's own lock, distinct
+        from the panel's keypad PanelControlCommand.LOCK (2)."""
+        device = _make_panel_control("lock_ac")
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelACCommand.LOCK_AC.value, 1])
+        )
+        self.assertTrue(device.value)
+
+    def test_lock_ac_command_sets_value_false(self):
+        device = _make_panel_control("lock_ac")
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelACCommand.LOCK_AC.value, 0])
+        )
+        self.assertFalse(device.value)
+
+    def test_lock_ac_ignores_panel_lock_command(self):
+        """A lock_ac instance must not be marked fresh/updated by the
+        panel's own keypad lock reply at the same address."""
+        device = _make_panel_control("lock_ac")
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelControlCommand.LOCK.value, 1])
+        )
+        self.assertIsNone(device.value)
+        device._call_device_updated.assert_not_called()
 
     def test_unknown_field_raises(self):
         buspro = MagicMock()
@@ -206,6 +239,20 @@ class TestPanelControlCommands(unittest.IsolatedAsyncioTestCase):
         sent = buspro.sent[-1]
         self.assertEqual(sent.operate_code, OperateCode.ControlPanelAC)
         self.assertEqual(sent.payload, [PanelControlCommand.BACKLIGHT.value, 75])
+
+    async def test_control_lock_ac_sends_the_right_request(self):
+        buspro = _FakeBus()
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            device = PanelControl(buspro, DEVICE_ADDRESS, field="lock_ac")
+        await device.read_value()
+        sent = buspro.sent[-1]
+        self.assertEqual(sent.operate_code, OperateCode.ReadPanelAC)
+        self.assertEqual(sent.payload, [PanelACCommand.LOCK_AC.value])
+
+        await device.control_value(True)
+        sent = buspro.sent[-1]
+        self.assertEqual(sent.operate_code, OperateCode.ControlPanelAC)
+        self.assertEqual(sent.payload, [PanelACCommand.LOCK_AC.value, 1])
 
 
 if __name__ == "__main__":

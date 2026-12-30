@@ -83,21 +83,31 @@ class PanelACCommand(Enum):
     dehumidify - matches PanelACMode exactly). MODE was previously set to
     2 (an unverified guess) - 2 is actually ``PanelControlCommand.LOCK``;
     setting an AC mode sent a lock/unlock command instead, which is what
-    locked two real panels in the field. The rest of this enum's members
-    are documented from the same spec but not yet implemented by anything
-    in this fork - defined so a future command doesn't guess into one of
-    these values the way MODE once did.
+    locked two real panels in the field.
+
+    FAN_SPEED (0 auto / 1 high / 2 medium / 3 low), HEATING_TEMP/AUTO_TEMP/
+    DRY_TEMP (the heat/auto/dry-mode counterparts of TEMPERATURE's cool
+    setpoint, each 0-84 on the same 2-byte [command, value] shape) and
+    LOCK_AC (0 off / 1 on - an AC-panel-specific lock, distinct from the
+    panel's own keypad LOCK at 2) are independently confirmed by HDL
+    Buspro Setup Tool's own ``userACPanel.cs`` (its combobox literally
+    emits command bytes 3/4/5/6/7/8/19 for status/cool/fan/mode/heat/
+    auto/dry) alongside the same official opcode spec as the fields
+    above. The remaining members are documented from that spec but not
+    yet implemented by anything in this fork - defined so a future
+    command doesn't guess into one of these values the way MODE once
+    did.
     """
     STATUS = 3
-    FAN_SPEED = 5  # not yet implemented
+    FAN_SPEED = 5
     TEMPERATURE = 4
     MODE = 6
-    HEATING_TEMP = 7  # not yet implemented
-    AUTO_TEMP = 8  # not yet implemented
+    HEATING_TEMP = 7
+    AUTO_TEMP = 8
     RISE_TEMP = 9  # not yet implemented
     DECREASE_TEMP = 10  # not yet implemented
-    LOCK_AC = 12  # not yet implemented - AC-side lock, distinct from the panel's own LOCK (2)
-    DRY_TEMP = 19  # not yet implemented
+    LOCK_AC = 12  # AC-side lock, distinct from the panel's own LOCK (2)
+    DRY_TEMP = 19
     FLOOR_HEAT = 20  # not yet implemented - unrelated to the FloorHeating device class
     HEATING_MODE = 21  # not yet implemented
 

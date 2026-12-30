@@ -275,9 +275,11 @@ class DeviceRecordTest(unittest.TestCase):
             LOGGER,
         )
         channels = _channels(record)
-        self.assertEqual(list(channels), ["climate"])
+        self.assertEqual(list(channels), ["climate", "lock_ac"])
         self.assertTrue(channels["climate"]["enabled"])
         self.assertEqual(channels["climate"]["name"], "AC Climate")
+        self.assertTrue(channels["lock_ac"]["enabled"])
+        self.assertEqual(channels["lock_ac"]["name"], "AC Lock Ac")
 
     def test_multisensor_humidity_and_dry_contacts_already_reachable(self):
         """A multisensor model with humidity/dry-contact capabilities gets
