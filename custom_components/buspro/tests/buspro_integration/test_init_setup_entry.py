@@ -142,9 +142,9 @@ class _FakeDeviceRegistryForAreas:
         self._devices = devices
         self.updated = []
 
-    def async_get_device(self, identifiers=None, connections=None):
+    def async_get_device_by_identifier(self, identifier):
         for device in self._devices:
-            if identifiers and set(device.identifiers) & identifiers:
+            if identifier in device.identifiers:
                 return device
         return None
 

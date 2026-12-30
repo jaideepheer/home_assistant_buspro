@@ -155,7 +155,14 @@ def ensure_homeassistant_stubs():
         registry.devices.values()
     )
     class DeviceInfo(dict):  # pragma: no cover - stub
-        pass
+        # Real HA's DeviceInfo is a dataclass with a deprecated dict-style
+        # compatibility shim - both attribute and subscript access work
+        # there, so this stub supports both too.
+        def __getattr__(self, name):
+            try:
+                return self[name]
+            except KeyError:
+                raise AttributeError(name)
     ha_dr.DeviceInfo = DeviceInfo
     ha_er = types.ModuleType('homeassistant.helpers.entity_registry')
     class _FakeEntityRegistry:  # pragma: no cover - stub
