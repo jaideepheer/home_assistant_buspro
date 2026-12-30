@@ -299,7 +299,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(details_result['step_id'], 'device_channels')
 
             saved_result = await flow.async_step_device_channels(
-                {'channel_climate': 'Living Room AC'}
+                {'channel_climate': 'Living Room AC', 'channel_lock_ac': ''}
             )
             device = saved_result['data'][CONF_MANAGED_DEVICES][0]
             self.assertEqual(device[CONF_AC_HVAC_MODES], ['COOL', 'DRY'])
@@ -344,7 +344,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
                 CONF_MAX_TEMP: 30,
             })
             saved_result = await flow.async_step_device_channels(
-                {'channel_climate': 'Living Room AC'}
+                {'channel_climate': 'Living Room AC', 'channel_lock_ac': ''}
             )
             device = saved_result['data'][CONF_MANAGED_DEVICES][0]
             self.assertNotIn(CONF_AC_HVAC_MODES, device)

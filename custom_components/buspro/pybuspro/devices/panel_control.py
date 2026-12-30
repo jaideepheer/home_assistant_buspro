@@ -6,20 +6,28 @@ its own device class so the two are never conflated into one HA device -
 see ``PanelControlCommand`` in helpers/enums.py for the full field list
 this opcode carries, most of it not yet implemented here.
 
-One instance tracks exactly one field (``lock``, ``backlight_on`` or
-``backlight_level``), set at construction - matching how every managed
-entity gets its own fresh instance (see ``lock.py``/``switch.py``/
-``number.py``). This keeps each field's ``device_identifier`` (and so its
-own bus-wide freshness stamp) independent: a poll of one field must never
-let the reconcile-skip logic believe a sibling field, which shares the
-same bus address but was never actually read, is fresh too.
+``lock_ac`` is the one exception: it is a ``PanelACCommand`` field (the
+AC-panel-specific lock, distinct from the panel's own keypad lock at
+``PanelControlCommand.LOCK``), not a ``PanelControlCommand`` one - but it
+lives on this same shared opcode and has the identical [command, value]
+shape, so it is read/written through this class too rather than
+duplicating this file for one field.
+
+One instance tracks exactly one field (``lock``, ``backlight_on``,
+``backlight_level`` or ``lock_ac``), set at construction - matching how
+every managed entity gets its own fresh instance (see ``lock.py``/
+``switch.py``/``number.py``). This keeps each field's
+``device_identifier`` (and so its own bus-wide freshness stamp)
+independent: a poll of one field must never let the reconcile-skip logic
+believe a sibling field, which shares the same bus address but was never
+actually read, is fresh too.
 """
 
 import asyncio
 
 from .control import _ReadPanelAC, _ControlPanelAC
 from .device import Device, read_until_answered, startup_read_delay
-from ..helpers.enums import OperateCode, PanelControlCommand
+from ..helpers.enums import OperateCode, PanelACCommand, PanelControlCommand
 
 #: Each supported field's command byte on the shared ReadPanelAC/
 #: ControlPanelAC opcode, and whether its value is a bool or a raw int.
@@ -27,6 +35,7 @@ _FIELDS = {
     "lock": (PanelControlCommand.LOCK, bool),
     "backlight_on": (PanelControlCommand.LCD_BACKLIGHT_STATUS, bool),
     "backlight_level": (PanelControlCommand.BACKLIGHT, int),
+    "lock_ac": (PanelACCommand.LOCK_AC, bool),
 }
 
 

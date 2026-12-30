@@ -115,6 +115,80 @@ class TestClimateReadPanelACResponse(unittest.TestCase):
         self.assertEqual(device._status, 1)
 
 
+class TestClimateModeSpecificSetpoints(unittest.TestCase):
+    """command byte 7/8/19 -> heat/auto/dry setpoints, independent of
+    command 4's cool setpoint (PanelACCommand.HEATING_TEMP/AUTO_TEMP/
+    DRY_TEMP) - confirmed against HDL Buspro Setup Tool's own
+    userACPanel.cs and the official opcode spec."""
+
+    def setUp(self):
+        self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
+        self._patcher.start()
+
+    def tearDown(self):
+        self._patcher.stop()
+
+    def test_command7_sets_heating_temperature_only(self):
+        device = _make_climate()
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelACCommand.HEATING_TEMP.value, 21])
+        )
+        self.assertEqual(device.heating_temperature, 21)
+        self.assertIsNone(device.temperature)
+        self.assertIsNone(device.normal_temperature)
+
+    def test_command8_sets_auto_temperature_only(self):
+        device = _make_climate()
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelACCommand.AUTO_TEMP.value, 22])
+        )
+        self.assertEqual(device.auto_temperature, 22)
+
+    def test_command19_sets_dry_temperature_only(self):
+        device = _make_climate()
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelACCommand.DRY_TEMP.value, 19])
+        )
+        self.assertEqual(device.dry_temperature, 19)
+
+    def test_target_temperature_follows_mode(self):
+        device = _make_climate()
+        device._telegram_received_cb(_telegram(OperateCode.ReadPanelACResponse, [4, 24]))   # cool
+        device._telegram_received_cb(_telegram(OperateCode.ReadPanelACResponse, [7, 21]))   # heat
+        device._telegram_received_cb(_telegram(OperateCode.ReadPanelACResponse, [8, 23]))   # auto
+        device._telegram_received_cb(_telegram(OperateCode.ReadPanelACResponse, [19, 18]))  # dry
+
+        device._mode = 0  # COOL
+        self.assertEqual(device.target_temperature, 24)
+        device._mode = 1  # HEAT
+        self.assertEqual(device.target_temperature, 21)
+        device._mode = 3  # AUTO
+        self.assertEqual(device.target_temperature, 23)
+        device._mode = 4  # DRY
+        self.assertEqual(device.target_temperature, 18)
+        device._mode = 2  # FAN_ONLY: no setpoint, falls back to cool's
+        self.assertEqual(device.target_temperature, 24)
+
+
+class TestClimateFanSpeed(unittest.TestCase):
+    """command byte 5 -> fan speed (PanelACCommand.FAN_SPEED): 0 auto / 1
+    high / 2 medium / 3 low, per the official opcode spec."""
+
+    def setUp(self):
+        self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
+        self._patcher.start()
+
+    def tearDown(self):
+        self._patcher.stop()
+
+    def test_command5_sets_fan_speed(self):
+        device = _make_climate()
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelACCommand.FAN_SPEED.value, 2])
+        )
+        self.assertEqual(device.fan_speed, 2)
+
+
 class TestClimateReadStatusRequestsStatusAndMode(unittest.IsolatedAsyncioTestCase):
     """``read_status`` now reconciles both the on/off status and the AC
     mode in one call, so the periodic self-healing poll (which only calls
@@ -170,6 +244,74 @@ class TestClimateReadStatusRequestsStatusAndMode(unittest.IsolatedAsyncioTestCas
 
         sent = buspro.network_interface.send_telegram.call_args.args[0]
         self.assertEqual(sent.payload, [PanelACCommand.MODE.value, 3])
+        device.close()
+
+    async def test_control_ac_heating_temperature_sends_command7(self):
+        buspro = MagicMock()
+        buspro.client_address = CLIENT_ADDRESS
+        buspro._query_dedup = None
+        buspro.network_interface.send_telegram = AsyncMock()
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            device = Climate(buspro, DEVICE_ADDRESS)
+        buspro.network_interface.send_telegram.reset_mock()
+
+        control = ControlPanelAC()
+        control.heating_temperature = 21
+        await device.control_ac_heating_temperature(control)
+
+        sent = buspro.network_interface.send_telegram.call_args.args[0]
+        self.assertEqual(sent.payload, [PanelACCommand.HEATING_TEMP.value, 21])
+        device.close()
+
+    async def test_control_ac_auto_temperature_sends_command8(self):
+        buspro = MagicMock()
+        buspro.client_address = CLIENT_ADDRESS
+        buspro._query_dedup = None
+        buspro.network_interface.send_telegram = AsyncMock()
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            device = Climate(buspro, DEVICE_ADDRESS)
+        buspro.network_interface.send_telegram.reset_mock()
+
+        control = ControlPanelAC()
+        control.auto_temperature = 23
+        await device.control_ac_auto_temperature(control)
+
+        sent = buspro.network_interface.send_telegram.call_args.args[0]
+        self.assertEqual(sent.payload, [PanelACCommand.AUTO_TEMP.value, 23])
+        device.close()
+
+    async def test_control_ac_dry_temperature_sends_command19(self):
+        buspro = MagicMock()
+        buspro.client_address = CLIENT_ADDRESS
+        buspro._query_dedup = None
+        buspro.network_interface.send_telegram = AsyncMock()
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            device = Climate(buspro, DEVICE_ADDRESS)
+        buspro.network_interface.send_telegram.reset_mock()
+
+        control = ControlPanelAC()
+        control.dry_temperature = 18
+        await device.control_ac_dry_temperature(control)
+
+        sent = buspro.network_interface.send_telegram.call_args.args[0]
+        self.assertEqual(sent.payload, [PanelACCommand.DRY_TEMP.value, 18])
+        device.close()
+
+    async def test_control_ac_fan_speed_sends_command5(self):
+        buspro = MagicMock()
+        buspro.client_address = CLIENT_ADDRESS
+        buspro._query_dedup = None
+        buspro.network_interface.send_telegram = AsyncMock()
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            device = Climate(buspro, DEVICE_ADDRESS)
+        buspro.network_interface.send_telegram.reset_mock()
+
+        control = ControlPanelAC()
+        control.fan_speed = 1  # high
+        await device.control_ac_fan_speed(control)
+
+        sent = buspro.network_interface.send_telegram.call_args.args[0]
+        self.assertEqual(sent.payload, [PanelACCommand.FAN_SPEED.value, 1])
         device.close()
 
 

@@ -36,6 +36,7 @@ from .const import (
     CONF_UNIQUE_ID,
     CONF_CHANNEL_NUMBER,
     DATA_BUSPRO_CONFIG,
+    DEVICE_TYPE_AC,
     DEVICE_TYPE_PANEL,
     DEVICE_TYPE_RELAY,
     DEVICE_TYPE_UNIVERSAL_SWITCH,
@@ -140,6 +141,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_granite_settings_switches(module, hass, config_entry))
     entities.extend(_panel_backlight_switches(module, hass, config_entry))
     entities.extend(_panel_wake_trigger_switches(module, hass, config_entry))
+    entities.extend(_ac_lock_switches(module, hass, config_entry))
     async_add_entities(entities)
 
 
@@ -277,6 +279,47 @@ def _panel_wake_trigger_switches(module, hass, config_entry):
                 device.close()
             entities.append(
                 BusproPanelWakeTriggerSwitch(
+                    hass,
+                    device,
+                    channel[CONF_OBJECT_ID],
+                    channel[CONF_UNIQUE_ID],
+                    device_info=info,
+                    module=module,
+                    channel_enabled=channel_enabled,
+                )
+            )
+    return entities
+
+
+def _ac_lock_switches(module, hass, config_entry):
+    """An AC-panel's own lock (PanelACCommand.LOCK_AC) - distinct from the
+    panel's keypad lock (PanelControlCommand.LOCK, see
+    _panel_settings_switches) even though both are read/written through
+    PanelControl on the same shared AC opcode."""
+    from .pybuspro.devices import PanelControl
+
+    entity_registry = er.async_get(hass)
+    entities = []
+    for device_config in runtime_managed_devices(hass, config_entry):
+        if device_config.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_AC:
+            continue
+        address = tuple(int(part) for part in device_config["address"].split("."))
+        info = managed_device_info(device_config)
+        for channel in device_config[CONF_CHANNELS]:
+            if channel[CONF_CHANNEL_NUMBER] != "lock_ac":
+                continue
+            channel_enabled, create = managed_channel_state(
+                entity_registry, "lock_ac", channel
+            )
+            if not create:
+                continue
+            device = PanelControl(
+                module.hdl, address, channel[CONF_NAME], field="lock_ac"
+            )
+            if not channel_enabled:
+                device.close()
+            entities.append(
+                BusproPanelBacklightSwitch(
                     hass,
                     device,
                     channel[CONF_OBJECT_ID],
