@@ -163,7 +163,10 @@ class LogicControllerEquipmentEnableTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bus.network_interface.telegrams), 1)
         sent = bus.network_interface.telegrams[0]
         self.assertEqual(sent.operate_code, OperateCode.WriteLogicEquipmentEnable)
-        self.assertEqual(sent.payload, [1, 1])
+        # Enable byte is 0xFF (OnOff.ON), not plain 1 - confirmed against
+        # HDL Setup Tool's FrmMHRCU.cs chbEnable_CheckedChanged, which sets
+        # EquipmentEnable = byte.MaxValue(255) before sending this opcode.
+        self.assertEqual(sent.payload, [1, 255])
         self.assertTrue(diagnostics.equipment_enable)
         diagnostics.close()
 
