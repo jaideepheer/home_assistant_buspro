@@ -1,11 +1,14 @@
 """Shared behaviour for entities backed by one pybuspro device object."""
 
+import logging
 from datetime import timedelta
 
 from homeassistant.core import callback
 
 from .const import DATA_BUSPRO, DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS
 from .helpers.entity import attach_entity_to_physical_device
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class BusproDeviceEntity:
@@ -124,6 +127,11 @@ class BusproDeviceEntity:
             self._schedule_polling()
 
     def _schedule_polling(self):
+        _LOGGER.warning(
+            "DIAG _schedule_polling id=%s interval=%s",
+            self._reconcile_identifier,
+            self._polling_interval,
+        )
         from homeassistant.helpers import event
 
         # Spreads the first read after a restart across the entities
