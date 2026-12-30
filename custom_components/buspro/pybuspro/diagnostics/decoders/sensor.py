@@ -11,10 +11,9 @@ class SensorDecoder(DeviceTypeDecoder):
         codes = {
             (0x16, 0x44), (0x16, 0x45), (0x16, 0x46), (0x16, 0x47),
             (0x16, 0x04), (0x16, 0x05),
-            (0xE0, 0x18), (0xE0, 0x19),
-            (0xE0, 0x17),
+            (0xE0, 0x17), (0xE0, 0x18), (0xE0, 0x19), (0xE0, 0x1D),
             (0x15, 0xCE), (0x15, 0xCF),
-            (0xE3, 0xE5),
+            (0xE4, 0x41),
         }
         if hasattr(operate_code, 'value'):
             code_bytes = operate_code.value
@@ -70,11 +69,21 @@ class SensorDecoder(DeviceTypeDecoder):
                 "dry_contact_2": bool(payload[6]),
             }
 
-        elif code_name == "ReadStatusOfUniversalSwitchResponse":
+        elif code_name in ("ReadStatusOfUniversalSwitchResponse", "UniversalSwitchControlResponse"):
             return {
                 "action": "universal_switch_status",
                 "switch_number": payload[0] if len(payload) > 0 else None,
                 "status": payload[1] if len(payload) > 1 else None,
+            }
+
+        elif code_name == "BroadcastStatusOfUniversalSwitch":
+            if not payload:
+                return {}
+            count = payload[0]
+            return {
+                "action": "broadcast_universal_switch_status",
+                "switch_count": count,
+                "switch_statuses": payload[1 : count + 1],
             }
 
         elif code_name == "ReadDryContactStatusResponse":
@@ -82,6 +91,17 @@ class SensorDecoder(DeviceTypeDecoder):
                 "action": "dry_contact_status",
                 "switch_number": payload[1] if len(payload) > 1 else None,
                 "status": bool(payload[2]) if len(payload) > 2 else None,
+            }
+
+        elif code_name == "BroadcastLuminanceResponse":
+            # Only sub_type 1 (payload[1]) carries lux; see Sensor._handle_telegram.
+            if len(payload) < 4:
+                return {}
+            sub_type = payload[1]
+            return {
+                "action": "broadcast_luminance",
+                "sub_type": sub_type,
+                "brightness_lux": (payload[2] << 8) | payload[3] if sub_type == 1 else None,
             }
 
         return {}
