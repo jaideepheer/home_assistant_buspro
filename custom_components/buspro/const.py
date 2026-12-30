@@ -70,6 +70,11 @@ DEVICE_TYPE_DRY_CONTACT = "dry_contact"
 DEVICE_TYPE_MULTISENSOR = "multisensor"
 DEVICE_TYPE_FLOOR_HEATING = "floor_heating"
 DEVICE_TYPE_AC = "ac"
+# A wall panel's own UI-element controls (lock, ...) - shares its bus
+# address and AC opcode with DEVICE_TYPE_AC, but is a separate physical
+# concern (the panel is the box on the wall, not the AC it can control);
+# see pybuspro/devices/panel_control.py.
+DEVICE_TYPE_PANEL = "panel"
 DEVICE_TYPE_COVER = "cover"
 DEVICE_TYPE_FAN = "fan"
 DEVICE_TYPE_UNIVERSAL_SWITCH = "universal_switch"

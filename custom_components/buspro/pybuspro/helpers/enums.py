@@ -66,25 +66,64 @@ class WorkType(Enum):
 
 
 class PanelACCommand(Enum):
-    """Sub-command byte at payload[0] of a ReadPanelAC/ControlPanelAC
-    (0xE3DA/0xE3D8) telegram, selecting which Panel AC field the 2-byte
-    frame ``[command, value]`` addresses.
+    """AC-appliance sub-command byte at payload[0] of a ReadPanelAC/
+    ControlPanelAC (0xE3DA/0xE3D8) telegram, selecting which AC field the
+    2-byte frame ``[command, value]`` addresses.
+
+    The AC and its wall panel share this one opcode and bus address, but
+    are separate appliances (see ``Climate`` vs ``PanelControl``) - this
+    enum carries only the AC's own fields. The panel's own UI-element
+    fields on the same opcode (lock, backlight, ...) are
+    ``PanelControlCommand``, never this one.
 
     Values confirmed against HDL's own official "Panel control" (0xE3D8/
     0xE3E8) opcode documentation (operation-codes spec, "6. Panel
-    control"): 2 is "Lock key of panel" (status 0 off / 1 on), 3 is "AC
-    power", 4 is "Cooling Temp", 6 is "AC Mode" (status 0 cooling / 1
-    heating / 2 fan / 3 auto / 4 dehumidify - matches PanelACMode exactly).
-    MODE was previously set to 2 as an unverified guess that happened to
-    collide with LOCK - setting an AC mode on a panel sent a lock/unlock
-    command instead, which is what locked two real panels in the field.
-    LOCK is defined here so a future command doesn't guess into this
-    value again, even though nothing in this fork currently sends it.
+    control"). STATUS is "AC power", TEMPERATURE is "Cooling Temp", MODE
+    is "AC Mode" (status 0 cooling / 1 heating / 2 fan / 3 auto / 4
+    dehumidify - matches PanelACMode exactly). MODE was previously set to
+    2 (an unverified guess) - 2 is actually ``PanelControlCommand.LOCK``;
+    setting an AC mode sent a lock/unlock command instead, which is what
+    locked two real panels in the field. The rest of this enum's members
+    are documented from the same spec but not yet implemented by anything
+    in this fork - defined so a future command doesn't guess into one of
+    these values the way MODE once did.
     """
-    LOCK = 2
     STATUS = 3
+    FAN_SPEED = 5  # not yet implemented
     TEMPERATURE = 4
     MODE = 6
+    HEATING_TEMP = 7  # not yet implemented
+    AUTO_TEMP = 8  # not yet implemented
+    RISE_TEMP = 9  # not yet implemented
+    DECREASE_TEMP = 10  # not yet implemented
+    LOCK_AC = 12  # not yet implemented - AC-side lock, distinct from the panel's own LOCK (2)
+    DRY_TEMP = 19  # not yet implemented
+    FLOOR_HEAT = 20  # not yet implemented - unrelated to the FloorHeating device class
+    HEATING_MODE = 21  # not yet implemented
+
+
+class PanelControlCommand(Enum):
+    """Panel-UI-element sub-command byte on the same ReadPanelAC/
+    ControlPanelAC (0xE3DA/0xE3D8) opcode as ``PanelACCommand`` - the
+    panel is the physical box that also carries AC commands, but these
+    fields belong to the panel itself (see ``PanelControl``), never to
+    the AC appliance (``Climate``/``PanelACCommand``).
+
+    Values confirmed against the same official "Panel control" opcode
+    documentation as ``PanelACCommand``. LOCK is "Lock key of panel"
+    (status 0 off / 1 on) - the only one implemented so far (see
+    ``PanelControl``). The rest are documented but not yet implemented.
+    """
+    IR_FUNCTION = 1  # not yet implemented
+    LOCK = 2
+    LCD_BACKLIGHT_STATUS = 11  # not yet implemented
+    BACKLIGHT = 13  # not yet implemented
+    STATUS_LIGHT = 14  # not yet implemented
+    SHIELD_BUTTON = 15  # not yet implemented
+    SHIELD_PAGE = 16  # not yet implemented
+    CONTROL_BUTTON_STATUS = 17  # not yet implemented
+    CONTROL_BUTTON = 18  # not yet implemented
+    SETUP_PAGE_LOCK = 24  # not yet implemented
 
 
 class PanelACMode(Enum):

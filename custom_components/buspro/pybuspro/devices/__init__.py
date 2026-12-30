@@ -1,4 +1,5 @@
 from .climate import Climate, FloorHeating, ControlFloorHeatingStatus, ControlPanelAC
+from .panel_control import PanelControl
 from .color_light import ColorLight
 from .control import *
 from .device import Device

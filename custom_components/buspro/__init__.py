@@ -73,6 +73,7 @@ ENTRY_PLATFORMS = [
     Platform.COVER,
     Platform.EVENT,
     Platform.FAN,
+    Platform.LOCK,
     Platform.NUMBER,
     Platform.SELECT,
     Platform.TEXT,

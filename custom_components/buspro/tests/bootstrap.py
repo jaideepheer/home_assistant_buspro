@@ -44,6 +44,7 @@ def ensure_homeassistant_stubs():
         CLIMATE = 'climate'
         FAN = 'fan'
         EVENT = 'event'
+        LOCK = 'lock'
         NUMBER = 'number'
         SELECT = 'select'
         TEXT = 'text'
