@@ -33,6 +33,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A multisensor's illuminance (and potentially other capabilities)
+  could get stuck showing a stale value forever.** Two compounding bugs:
+  (1) `BroadcastLuminanceResponse` (0xE441) is named
+  `ReadAnalogValueACK` in HDL's own Setup Tool source - confirmed live,
+  repeatedly, across many devices, that its payload always exactly
+  echoes that same device's own temperature reading (decoded as a
+  little-endian IEEE754 float32), never lux. Treating it as brightness
+  corrupted illuminance with duplicated temperature data. (2) Worse: all
+  of a multisensor's capabilities (temperature, illuminance, humidity,
+  motion, both dry contacts) shared one bus-wide freshness identifier
+  (the whole device's `device_identifier`), so *any* field's update -
+  including the above opcode's frequent, incorrect firing, or genuinely
+  unrelated temperature-only broadcasts - made every other field look
+  falsely fresh too, permanently skipping illuminance's own reconcile
+  poll (the *only* real source of its value for this sensor family).
+  `Device._on_confirmed_update()` now takes an optional per-field
+  identifier, `Sensor._mark_updated()` stamps exactly the fields a given
+  telegram actually refreshed, and `BusproDeviceEntity` gained an
+  overridable `_reconcile_identifier` (`BusproSensor` overrides it per
+  capability) so the periodic-poll skip-check tracks each field
+  independently instead of the whole device.
 - **The panel "trigger button on wake" switch never visibly turned on.**
   The write actually reached the device (confirmed live), but
   `WritePanelBehaviourResponse` is a bare ack with no echoed value

@@ -293,51 +293,44 @@ class TestBroadcastSensorStatusAutoResponse(unittest.TestCase):
 
 
 class TestBroadcastLuminanceResponse(unittest.TestCase):
-    """Opcode 0xE441 — periodic lux broadcast from sensors-in-one devices.
-    Lux is at payload[2:4], other bytes ignored.
-    """
+    """Opcode 0xE441 ("ReadAnalogValueACK" in HDL's own Setup Tool source,
+    not anything illuminance-specific) - confirmed live, repeatedly, across
+    many devices: its trailing 4 bytes always exactly equal that same
+    device's own BroadcastTemperatureResponse value (little-endian
+    IEEE754 float32), never lux. A genuine no-op now - it must never touch
+    brightness (that was corrupting illuminance with duplicated
+    temperature data) or call _mark_updated at all (that was starving
+    illuminance's real source, the explicit sensors-in-one poll, by
+    making bus_state.is_confirmed_within() think illuminance was already
+    fresh - see sensor/status.py's per-field _mark_updated)."""
 
     def _telegram(self, payload):
         return _telegram(OperateCode.BroadcastLuminanceResponse, payload)
 
-    def test_brightness_at_offset_2_3(self):
+    def test_never_touches_brightness(self):
         sensor = _make_sensor()
-        # [?, 1, HIGH, LOW, ?, ?] — 750 lx = 0x02EE
+        # Bytes that would previously have decoded as 750 lx.
         sensor._handle_telegram(self._telegram([0, 1, 0x02, 0xEE, 0, 0]))
-        self.assertEqual(sensor.brightness, 750)
+        self.assertIsNone(sensor.brightness)
 
-    def test_lux_broadcast_does_not_invent_temperature(self):
+    def test_never_touches_temperature(self):
         sensor = _make_sensor()
         sensor._handle_telegram(self._telegram([0, 1, 0x02, 0xEE, 0, 0]))
         self.assertIsNone(sensor.temperature)
 
-    def test_zero_brightness(self):
+    def test_never_calls_device_updated(self):
+        """Regression: this opcode must never stamp bus_state confirmation
+        for any field - it carries nothing real, and firing frequently
+        (confirmed live) would starve illuminance's own poll forever."""
         sensor = _make_sensor()
-        sensor._handle_telegram(self._telegram([0, 1, 0x00, 0x00, 0, 0]))
-        self.assertEqual(sensor.brightness, 0)
-
-    def test_short_payload_ignored(self):
-        """Fewer than 4 bytes → no update, no crash."""
-        sensor = _make_sensor()
-        sensor._handle_telegram(self._telegram([0, 1, 0x02]))
-        # brightness stays None (not updated)
-        self.assertIsNone(sensor.brightness)
-
-    def test_other_sub_type_ignored(self):
-        """payload[1] != 1 is not a lux frame."""
-        sensor = _make_sensor()
-        sensor._handle_telegram(self._telegram([0, 2, 0x02, 0xEE, 0, 0]))
-        self.assertIsNone(sensor.brightness)
+        sensor._handle_telegram(self._telegram([0, 1, 0x02, 0xEE, 0, 0]))
         sensor._call_device_updated.assert_not_called()
 
-    def test_frame_from_other_device_ignored(self):
-        """A frame only targeted at this address is not this sensor's lux."""
+    def test_short_payload_is_also_a_no_op(self):
         sensor = _make_sensor()
-        sensor._handle_telegram(_telegram(OperateCode.BroadcastLuminanceResponse,
-                                          [0, 1, 0x02, 0xEE, 0, 0],
-                                          target_address=DEVICE_ADDRESS,
-                                          source_address=(1, 99)))
+        sensor._handle_telegram(self._telegram([0, 1, 0x02]))
         self.assertIsNone(sensor.brightness)
+        sensor._call_device_updated.assert_not_called()
 
 
 class TestBroadcastTemperatureResponse(unittest.TestCase):

@@ -121,8 +121,12 @@ class SensorProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sensor.movement)
         sensor.close()
 
-    async def test_lux_broadcast_updates_brightness_without_polling(self):
-        """0xE441 broadcast should update brightness immediately (no poll required)."""
+    async def test_lux_broadcast_opcode_is_a_no_op(self):
+        """0xE441 ("ReadAnalogValueACK") is confirmed live to always echo
+        that device's own temperature reading, never lux - it must not
+        update brightness (see sensor/status.py's BroadcastLuminanceResponse
+        handler and test_sensor_parsing.py's TestBroadcastLuminanceResponse
+        for the full evidence)."""
         bus = _Bus(asyncio.get_running_loop())
         sensor = Sensor(bus, (2, 14), device="sensors_in_one")
 
@@ -130,13 +134,12 @@ class SensorProtocolTest(unittest.IsolatedAsyncioTestCase):
         telegram.operate_code = OperateCode.BroadcastLuminanceResponse
         telegram.target_address = None
         telegram.source_address = (2, 14)
-        # payload = [0, 1, HIGH, LOW, 0, 0]; (0<<8)|51 = 51 lux
         telegram.payload = [0, 1, 0, 51, 0, 0]
 
         sensor._telegram_received_cb(telegram)
         await asyncio.sleep(0)
 
-        self.assertEqual(sensor.brightness, 51)
+        self.assertIsNone(sensor.brightness)
         sensor.close()
 
     async def test_motion_uv_switch_updates_movement_in_real_time(self):
@@ -160,6 +163,64 @@ class SensorProtocolTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
 
         self.assertFalse(sensor.movement)
+        sensor.close()
+
+
+class _BusWithState(_Bus):
+    def __init__(self, loop):
+        super().__init__(loop)
+        from pybuspro.bus_state import BusState
+
+        self.bus_state = BusState()
+
+
+class PerFieldFreshnessTest(unittest.IsolatedAsyncioTestCase):
+    """Regression: a temperature-only broadcast must not make illuminance
+    (or any other independent capability) look falsely fresh - the real
+    bug behind "illuminance always shows a stale value"."""
+
+    async def test_temperature_broadcast_does_not_confirm_illuminance(self):
+        bus = _BusWithState(asyncio.get_running_loop())
+        sensor = Sensor(bus, (2, 14), device="sensors_in_one")
+        temp_id = f"{sensor.device_identifier}-temperature"
+        lux_id = f"{sensor.device_identifier}-illuminance"
+
+        telegram = Telegram()
+        telegram.operate_code = OperateCode.BroadcastTemperatureResponse
+        telegram.target_address = None
+        telegram.source_address = (2, 14)
+        telegram.payload = [1, 23]
+
+        sensor._telegram_received_cb(telegram)
+        await asyncio.sleep(0)
+
+        self.assertTrue(bus.bus_state.is_confirmed_within(temp_id, 60))
+        self.assertFalse(bus.bus_state.is_confirmed_within(lux_id, 60))
+        sensor.close()
+
+    async def test_joint_read_confirms_every_capability(self):
+        """The real 0x1605 poll genuinely refreshes all 5 fields together -
+        every one of their identifiers must be stamped, or the "one poll
+        refreshes every sibling entity" optimization (sensor.py's own
+        scan_interval comment) would silently stop working."""
+        bus = _BusWithState(asyncio.get_running_loop())
+        sensor = Sensor(bus, (2, 14), device="sensors_in_one")
+        base = sensor.device_identifier
+
+        telegram = Telegram()
+        telegram.operate_code = OperateCode.ReadSensorsInOneStatusResponse
+        telegram.target_address = bus.client_address
+        telegram.source_address = (2, 14)
+        telegram.payload = [0xF8, 49, 0, 28, 50, 0, 0, 1, 0, 0]
+
+        sensor._telegram_received_cb(telegram)
+        await asyncio.sleep(0)
+
+        for field in ("temperature", "illuminance", "humidity", "motion", "dry_contact_1", "dry_contact_2"):
+            self.assertTrue(
+                bus.bus_state.is_confirmed_within(f"{base}-{field}", 60),
+                f"{field} was not confirmed by the joint read",
+            )
         sensor.close()
 
 

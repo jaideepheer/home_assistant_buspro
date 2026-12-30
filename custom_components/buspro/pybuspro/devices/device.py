@@ -130,7 +130,7 @@ class Device(object):
     def _call_device_updated(self):
         self._spawn(self._device_updated())
 
-    def _on_confirmed_update(self) -> None:
+    def _on_confirmed_update(self, identifier: str | None = None) -> None:
         """Call from a telegram-handling branch that decoded a value
         independently confirmed by the wire - a real status read or
         broadcast, or a write's device-echoed resulting state - never an
@@ -138,9 +138,18 @@ class Device(object):
         ``BusState.confirmed_at`` (used to skip an already-fresh reconcile
         poll) before notifying listeners exactly as ``_call_device_updated``
         already did.
+
+        ``identifier`` lets one device object that bundles several
+        independently-pollable fields (e.g. a multisensor's temperature vs.
+        illuminance) stamp only the field a given telegram actually
+        refreshed, instead of ``device_identifier`` for the whole device -
+        otherwise a frequent update to one field would starve another
+        field's own reconcile poll by making it look falsely fresh too.
+        Defaults to ``device_identifier`` for every device with only one
+        field to track.
         """
         if self.bus_state is not None:
-            self.bus_state.mark_confirmed(self.device_identifier)
+            self.bus_state.mark_confirmed(identifier or self.device_identifier)
         self._call_device_updated()
 
     def _on_optimistic_update(self) -> None:

@@ -71,6 +71,18 @@ class BusproDeviceEntity:
             return interval
         return timedelta(seconds=DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS)
 
+    @property
+    def _reconcile_identifier(self):
+        """The bus_state identifier this entity's own reconcile-skip check
+        tracks. Defaults to the whole device's identifier; a subclass
+        where several entities share one device object for genuinely
+        independent fields (e.g. a multisensor's temperature vs.
+        illuminance) overrides this to a field-specific identifier, so one
+        field's frequent updates can never starve another's own poll by
+        making it look falsely fresh too.
+        """
+        return self._device.device_identifier
+
     def _schedule_polling(self):
         from homeassistant.helpers import event
 
@@ -82,7 +94,7 @@ class BusproDeviceEntity:
         # so sibling channels on one multi-channel module poll at different
         # moments instead of colliding every cycle.
         interval_seconds = max(1, int(self._polling_interval.total_seconds()))
-        stagger = hash(str(self._device.device_identifier)) % interval_seconds
+        stagger = hash(str(self._reconcile_identifier)) % interval_seconds
 
         async def _reconcile_if_stale(*args):
             # Skip this cycle if the device's own value was already
@@ -93,7 +105,7 @@ class BusproDeviceEntity:
             # so this only ever skips redundant, not missing, reads.
             bus_state = getattr(self._device, "bus_state", None)
             if bus_state is not None and bus_state.is_confirmed_within(
-                self._device.device_identifier, interval_seconds
+                self._reconcile_identifier, interval_seconds
             ):
                 return
             await self.async_update(*args)

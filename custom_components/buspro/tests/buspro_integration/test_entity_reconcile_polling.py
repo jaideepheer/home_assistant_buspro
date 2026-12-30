@@ -132,6 +132,19 @@ class _FakeEntity(BusproDeviceEntity, _HaEntityStub):
         self.write_count += 1
 
 
+class _FakeFieldEntity(_FakeEntity):
+    """Mimics BusproSensor: several entities share one device object for
+    independent fields, so each must track its own reconcile identity."""
+
+    def __init__(self, hass, device, field, module=None):
+        super().__init__(hass, device, module=module)
+        self._field = field
+
+    @property
+    def _reconcile_identifier(self):
+        return f"{self._device.device_identifier}-{self._field}"
+
+
 class ReconcileIntervalTest(unittest.TestCase):
     """The effective interval is sourced from the module, not a literal."""
 
@@ -222,6 +235,38 @@ class PeriodicPollTest(unittest.IsolatedAsyncioTestCase):
 
             # No longer fresh - the next tick must poll for real again.
             bus_state._confirmed.clear()
+            await action(None)
+            self.assertEqual(device.read_status_calls, 2)
+
+    async def test_field_specific_entity_checks_its_own_identifier(self):
+        """A BusproSensor-style entity (several entities sharing one device
+        for independent fields) must check its own field's identifier, not
+        the whole device's - confirming another field being fresh does not
+        wrongly skip this one's poll."""
+        module = type("Module", (), {})()
+        module.state_reconcile_interval = timedelta(seconds=42)
+        bus_state = BusState()
+        device = _FakeDevice(bus_state=bus_state)
+        hass = _FakeHass()
+        entity = _FakeFieldEntity(hass=hass, device=device, field="illuminance", module=module)
+
+        fake_event = _FakeEvent()
+        with patch.dict(sys.modules, {"homeassistant.helpers.event": fake_event}):
+            entity._schedule_polling()
+            _hass, _delay, start_cb = fake_event.call_later_calls[0]
+            start_cb(None)
+            await hass.created_tasks[0]
+            self.assertEqual(device.read_status_calls, 1)
+            _hass, action, _interval = fake_event.track_interval_calls[0]
+
+            # A sibling field (temperature) being confirmed must not skip
+            # this entity's own (illuminance) poll.
+            bus_state.mark_confirmed(f"{device.device_identifier}-temperature")
+            await action(None)
+            self.assertEqual(device.read_status_calls, 2)
+
+            # This entity's own field being confirmed does skip it.
+            bus_state.mark_confirmed(f"{device.device_identifier}-illuminance")
             await action(None)
             self.assertEqual(device.read_status_calls, 2)
 

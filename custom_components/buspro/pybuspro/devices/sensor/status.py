@@ -9,6 +9,28 @@ from ...helpers.enums import *
 
 _LOGGER = logging.getLogger(__name__)
 
+# Independently-pollable multisensor capabilities. A telegram that refreshes
+# only some of these (e.g. a temperature-only broadcast) must stamp only
+# those fields' own freshness, never every field - confirmed live that a
+# frequent temperature broadcast otherwise starves illuminance's own
+# reconcile poll forever, by making bus_state.is_confirmed_within() look
+# falsely fresh for a field the telegram never actually touched.
+TEMPERATURE_FIELD = "temperature"
+ILLUMINANCE_FIELD = "illuminance"
+HUMIDITY_FIELD = "humidity"
+MOTION_FIELD = "motion"
+DRY_CONTACT_1_FIELD = "dry_contact_1"
+DRY_CONTACT_2_FIELD = "dry_contact_2"
+# Fields a full sensors-in-one/8in1-style joint read refreshes together.
+_JOINT_READ_FIELDS = (
+    TEMPERATURE_FIELD,
+    ILLUMINANCE_FIELD,
+    MOTION_FIELD,
+    DRY_CONTACT_1_FIELD,
+    DRY_CONTACT_2_FIELD,
+)
+
+
 class Sensor(Device):
     def __init__(self, buspro, device_address, universal_switch_number=None, channel_number=None, device=None,
                  switch_number=None, motion_uv_switch=None, name="", delay_read_current_state_seconds=0):
@@ -38,11 +60,23 @@ class Sensor(Device):
         self.register_telegram_received_cb(self._telegram_received_cb)
         self._call_read_current_status_of_sensor(run_from_init=True)
 
-    def _mark_updated(self):
+    def _mark_updated(self, *fields):
         """Record that a status telegram arrived (stops the startup retry),
-        stamp bus-wide confirmation, and tell entities to refresh."""
+        stamp bus-wide confirmation for exactly the capabilities this
+        telegram actually refreshed, and tell entities to refresh.
+
+        No ``fields`` stamps the whole device (a single-capability use of
+        this class, e.g. a plain channel/dry-contact reader, where there is
+        nothing else to conflate with). One or more ``fields`` stamps each
+        capability's own identifier instead - see the module docstring
+        above ``_JOINT_READ_FIELDS``.
+        """
         self._status_received = True
-        self._on_confirmed_update()
+        if not fields:
+            self._on_confirmed_update()
+            return
+        for field in fields:
+            self._on_confirmed_update(identifier=f"{self.device_identifier}-{field}")
 
     def _telegram_received_cb(self, telegram):
         # Several branches index fixed payload offsets; a short/malformed frame
@@ -70,7 +104,7 @@ class Sensor(Device):
             self._dry_contact_2_status = telegram.payload[7]
             if success_or_fail == SuccessOrFailure.Success.value[0]:
                 self._brightness = (brightness_high << 8) | brightness_low
-                self._mark_updated()
+                self._mark_updated(*_JOINT_READ_FIELDS)
 
         elif telegram.operate_code == OperateCode.ReadSensorsInOneStatusResponse:
             if len(telegram.payload) < 10:
@@ -92,7 +126,7 @@ class Sensor(Device):
             brightness_low = telegram.payload[3]
             self._brightness = (brightness_high << 8) | brightness_low
 
-            self._mark_updated()
+            self._mark_updated(*_JOINT_READ_FIELDS, HUMIDITY_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusResponse:
             self._current_temperature = telegram.payload[0]
@@ -103,7 +137,7 @@ class Sensor(Device):
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
             self._brightness = (brightness_high << 8) | brightness_low
-            self._mark_updated()
+            self._mark_updated(*_JOINT_READ_FIELDS)
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusAutoResponse:
             self._current_temperature = telegram.payload[0]
@@ -115,43 +149,48 @@ class Sensor(Device):
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
             self._brightness = (brightness_high << 8) | brightness_low
-            self._mark_updated()
+            self._mark_updated(*_JOINT_READ_FIELDS)
 
         elif telegram.operate_code == OperateCode.ReadFloorHeatingStatusResponse:
             # Sign-magnitude byte per HDL's "Floor heating: Read status
             # feedback" (0x1945) spec - see climate.py's own handler for the
             # same opcode.
             self._current_temperature = Generics.decode_sign_magnitude_byte(telegram.payload[1])
-            self._mark_updated()
+            self._mark_updated(TEMPERATURE_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
             self._current_temperature = telegram.payload[1]
-            self._mark_updated()
+            self._mark_updated(TEMPERATURE_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastLuminanceResponse:
-            # 0xE441: periodic lux broadcast from sensors-in-one devices.
-            # payload = [?, 1, HIGH, LOW, ?, ?]; lux = (HIGH<<8)|LOW.
-            # Only the device's own broadcast with sub-type 1 carries lux.
-            if (
-                len(telegram.payload) >= 4
-                and telegram.payload[1] == 1
-                and self._is_from_device(telegram)
-            ):
-                self._brightness = (telegram.payload[2] << 8) | telegram.payload[3]
-                self._mark_updated()
+            # 0xE441 is named "ReadAnalogValueACK" in HDL's own Setup Tool
+            # source, not anything illuminance-specific - and confirmed
+            # live, repeatedly, across many devices: its trailing 4 bytes
+            # always exactly equal that same device's own
+            # BroadcastTemperatureResponse value (decoded as a
+            # little-endian IEEE754 float32, e.g. [0,0,184,65] -> 23.0),
+            # never lux. Treating it as brightness was corrupting
+            # illuminance with duplicated temperature data - and even
+            # worse, its frequent firing was perpetually starving
+            # illuminance's real source (the explicit sensors-in-one poll)
+            # by making bus_state.is_confirmed_within() think illuminance
+            # was already fresh. A genuine no-op now: it carries nothing
+            # BroadcastTemperatureResponse doesn't already provide
+            # correctly.
+            pass
 
         elif telegram.operate_code == OperateCode.ReadStatusOfUniversalSwitchResponse:
             switch_number = telegram.payload[0]
             universal_switch_status = telegram.payload[1]
 
-            updated = False
             if switch_number == self._universal_switch_number:
                 self._universal_switch_status = universal_switch_status
-                updated = True
-            if self._update_motion_from_uv(telegram, switch_number, universal_switch_status):
-                updated = True
-            if updated:
+                # Not part of the multisensor capability scheme (a
+                # standalone universal-switch-as-sensor usage never
+                # combines with one) - nothing else to conflate here.
                 self._mark_updated()
+            if self._update_motion_from_uv(telegram, switch_number, universal_switch_status):
+                self._mark_updated(MOTION_FIELD)
 
         elif telegram.operate_code == OperateCode.BroadcastStatusOfUniversalSwitch:
             payload = telegram.payload
@@ -160,13 +199,12 @@ class Sensor(Device):
             # payload = [count, status_1, status_2, ...]; only trust switch
             # numbers the frame actually carries.
             available = min(payload[0], len(payload) - 1)
-            updated = False
             if (
                 self._universal_switch_number is not None
                 and self._universal_switch_number <= available
             ):
                 self._universal_switch_status = payload[self._universal_switch_number]
-                updated = True
+                self._mark_updated()
             if (
                 self._motion_uv_switch is not None
                 and self._motion_uv_switch <= available
@@ -176,9 +214,7 @@ class Sensor(Device):
                     payload[self._motion_uv_switch],
                 )
             ):
-                updated = True
-            if updated:
-                self._mark_updated()
+                self._mark_updated(MOTION_FIELD)
 
         elif telegram.operate_code == OperateCode.UniversalSwitchControlResponse:
             switch_number = telegram.payload[0]
@@ -188,7 +224,7 @@ class Sensor(Device):
                 self._universal_switch_status = universal_switch_status
                 self._mark_updated()
             elif self._update_motion_from_uv(telegram, switch_number, universal_switch_status):
-                self._mark_updated()
+                self._mark_updated(MOTION_FIELD)
 
         elif telegram.operate_code == OperateCode.ReadStatusOfChannelsResponse:
             if self._channel_number is None:

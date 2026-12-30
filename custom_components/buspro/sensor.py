@@ -226,6 +226,16 @@ class BusproSensor(BusproDeviceEntity, SensorEntity):
         """No polling needed within Buspro unless explicitly set."""
         return self._should_poll
 
+    @property
+    def _reconcile_identifier(self):
+        """This capability's own freshness identity, not the whole shared
+        device - several of these entities read the same underlying
+        Sensor object for genuinely independent fields (e.g. temperature
+        vs. illuminance), so sharing one identifier would let one field's
+        frequent updates starve another's own poll (see
+        pybuspro/devices/sensor/status.py's per-field ``_mark_updated``)."""
+        return f"{self._device.device_identifier}-{self._sensor_type}"
+
     async def async_update(self):
         await self._device.read_sensor_status()
 
