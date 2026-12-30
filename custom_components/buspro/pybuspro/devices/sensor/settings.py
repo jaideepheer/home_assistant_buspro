@@ -33,10 +33,16 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     block has no confirmed write-ack opcode and what ``write()`` does
     about that.
 
-``enable_12in1`` (0x165E/0x1660, 9 bytes)
+``enable_12in1`` (0x165E/0x1660, 7 bytes)
     The 12in1 sensor family's own "Enable sensors" block - the 12in1
     counterpart of ``enable`` above, different opcode and byte layout
-    (PIR is index 2 here, not index 5). See ``FIELDS`` and enums.py.
+    (PIR is index 2 here, not index 5). See ``FIELDS`` and enums.py. 7,
+    not the 9 the decompiled Sensor_12in1.cs's ``EnableSensors`` array
+    implied: live capture against two real devices (100.240, 100.129)
+    both answered with exactly ``[success, d0..d6]`` - indices 7 (UV
+    switch 2) and 8 (logic condition) never come back on the wire, same
+    "decompiled source overstates the real length" pattern as ``enable``
+    and ``compensation_12in1`` above.
 
 The other blocks round-trip unchanged, so a write
 echoes the block that was read with only the edited byte changed.
@@ -168,12 +174,15 @@ BLOCKS = {
     # - no write-ack opcode has been captured/verified yet for this block
     # either, so write() takes the same "assume success, confirm on the
     # next scheduled read" path rather than guessing an ack opcode.
+    # length=7, not the 9 the decompiled Sensor_12in1.cs implied - see the
+    # module docstring's ``enable_12in1`` entry for the live-capture
+    # evidence (indices 7/8 never come back).
     ENABLE_12IN1_BLOCK: _Block(
         OperateCode.ReadSensor12in1Enable,
         OperateCode.ReadSensor12in1EnableResponse,
         OperateCode.WriteSensor12in1Enable,
         None,
-        9,
+        7,
     ),
 }
 
@@ -195,7 +204,10 @@ PIR_SENSITIVITY = "pir_sensitivity"
 # checkboxes (see ENABLE_12IN1_BLOCK's comment above for the byte layout,
 # which differs from ENABLE_BLOCK's). Distinct field names from the
 # sensors-in-one ones above since FIELDS is one flat, module-wide table
-# and a field name can only point at one block.
+# and a field name can only point at one block. No uv_switch_2_12in1 or
+# logic_condition_12in1 (what would have been indices 7/8): live capture
+# showed this block is only 7 bytes, with no evidence either field
+# actually comes back - see ENABLE_12IN1_BLOCK's own comment.
 TEMPERATURE_SENSOR_12IN1 = "temperature_sensor_12in1"
 ILLUMINANCE_SENSOR_12IN1 = "illuminance_sensor_12in1"
 PIR_SENSOR_12IN1 = "pir_sensor_12in1"
@@ -203,8 +215,6 @@ ULTRASONIC_SENSOR_12IN1 = "ultrasonic_sensor_12in1"
 DRY_CONTACT_1_12IN1 = "dry_contact_1_12in1"
 DRY_CONTACT_2_12IN1 = "dry_contact_2_12in1"
 UV_SWITCH_1_12IN1 = "uv_switch_1_12in1"
-UV_SWITCH_2_12IN1 = "uv_switch_2_12in1"
-LOGIC_CONDITION_12IN1 = "logic_condition_12in1"
 SENSOR_BROADCAST = "sensor_broadcast"
 TEMPERATURE_SENSOR = "temperature_sensor"
 ILLUMINANCE_SENSOR = "illuminance_sensor"
@@ -255,8 +265,6 @@ FIELDS = {
     DRY_CONTACT_1_12IN1: (ENABLE_12IN1_BLOCK, 4, FLAG),
     DRY_CONTACT_2_12IN1: (ENABLE_12IN1_BLOCK, 5, FLAG),
     UV_SWITCH_1_12IN1: (ENABLE_12IN1_BLOCK, 6, FLAG),
-    UV_SWITCH_2_12IN1: (ENABLE_12IN1_BLOCK, 7, FLAG),
-    LOGIC_CONDITION_12IN1: (ENABLE_12IN1_BLOCK, 8, FLAG),
 }
 
 _SUCCESS = SuccessOrFailure.Success.value[0]

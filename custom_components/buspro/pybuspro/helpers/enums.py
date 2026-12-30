@@ -334,10 +334,15 @@ class OperateCode(Enum):
     # index1 illuminance, index2 PIR/motion, index3 ultrasonic, index4/5
     # dry contact 1/2, index6/7 UV switch 1/2, index8 logic condition -
     # a different layout than ENABLE_BLOCK's (PIR there is index5, not
-    # index2; genuinely different hardware/firmware families). No write-ack
-    # opcode captured/verified yet for this block - see
-    # ENABLE_12IN1_BLOCK's own comment in sensor/settings.py for how
-    # write() handles that, same approach as COMPENSATION_12IN1_BLOCK.
+    # index2; genuinely different hardware/firmware families). Live
+    # capture against two real devices (100.240, 100.129) both showed the
+    # real read response is only 7 data bytes, not the 9 above - indices
+    # 7 (UV switch 2) and 8 (logic condition) never come back on the wire,
+    # same "decompiled source overstates the real length" pattern as
+    # ENABLE_BLOCK and the 12in1 compensation block. No write-ack opcode
+    # captured/verified yet for this block - see ENABLE_12IN1_BLOCK's own
+    # comment in sensor/settings.py for how write() handles that, same
+    # approach as COMPENSATION_12IN1_BLOCK.
     ReadSensor12in1Enable = b'\x16\x5E'
     ReadSensor12in1EnableResponse = b'\x16\x5F'
     WriteSensor12in1Enable = b'\x16\x60'

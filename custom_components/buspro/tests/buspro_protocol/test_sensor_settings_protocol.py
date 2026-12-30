@@ -463,8 +463,10 @@ class Enable12in1Test(unittest.IsolatedAsyncioTestCase):
     write() path as Compensation12in1Test above - see enums.py."""
 
     MS08M = (2, 13)
-    # [success, temp, illum, pir, ultrasonic, dry1, dry2, uv1, uv2, logic]
-    READ = [0xF8, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+    # [success, temp, illum, pir, ultrasonic, dry1, dry2, uv1] - live-
+    # captured length (7 data bytes, see ENABLE_12IN1_BLOCK); real values
+    # from 100.240 (all 1) with the PIR byte overridden to 0 below.
+    READ = [0xF8, 1, 1, 0, 1, 1, 1, 1]
 
     async def asyncSetUp(self):
         self.bus = _Bus()
