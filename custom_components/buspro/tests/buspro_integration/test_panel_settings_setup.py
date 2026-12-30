@@ -411,7 +411,6 @@ class PanelSettingsSetupTest(unittest.TestCase):
                     "backlight_brightness",
                     "standby_level",
                     "standby_return_delay",
-                    "eco_indicator_brightness",
                     "long_press",
                     "min_dimming_brightness",
                     "proximity_sensitivity",

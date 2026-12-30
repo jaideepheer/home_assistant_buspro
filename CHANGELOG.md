@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `long_press` were each one byte off, and `double_click` was removed
   (that byte is a plain boolean display toggle on this hardware, not a
   duration - writing it was silently accepted but never read back).
+- **A full re-audit of those same panel fixes found one more wrong field:
+  `eco_indicator_brightness` (`behaviour` byte 6) removed.** It is not an
+  independent setting - `EnviroPanel.cs`'s own write (line 577) always
+  sends the *current backlight level* at that position (the same value as
+  `levels`'s byte 0), and its read never stores byte 6 (or 7) into any
+  named field at all. Writing this number entity was silently accepted by
+  the panel but, per that same source, would have overwritten the live
+  backlight level the next time any `behaviour` setting was written back -
+  not the independent "eco indicator" brightness its name implied.
 
 ### Added
 

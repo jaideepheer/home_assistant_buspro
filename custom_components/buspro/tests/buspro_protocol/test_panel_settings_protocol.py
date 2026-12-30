@@ -29,7 +29,6 @@ from pybuspro.devices.panel import (  # noqa: E402
     button_mode_field,
     BROADCAST_TEMPERATURE,
     ECO_DELAY,
-    ECO_INDICATOR_BRIGHTNESS,
     ECO_MODE,
     LONG_PRESS,
     MIN_DIMMING_BRIGHTNESS,
@@ -140,7 +139,6 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.value(STANDBY_RETURN_DELAY), 20)
         self.assertFalse(s.value(SOUND_ENABLE))
         self.assertFalse(s.value(WAKE_UP))
-        self.assertEqual(s.value(ECO_INDICATOR_BRIGHTNESS), 100)
         self.assertTrue(s.value(PROXIMITY_SENSING))
         self.assertEqual(s.value(PROXIMITY_SENSITIVITY), 100)
         self.assertEqual(s.value(MIN_DIMMING_BRIGHTNESS), 0)
@@ -151,6 +149,10 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.value(indicator_mode_field(1)), 2)
         self.assertEqual(s.value(indicator_on_color_field(1)), (0, 255, 0))
         self.assertEqual(s.value(indicator_off_color_field(1)), (0, 0, 0))
+        # Behaviour byte 6 is not a setting of its own (EnviroPanel.cs's own
+        # write always sends the current backlight level there - see the
+        # BEHAVIOUR_BLOCK byte 6/7 note in panel/__init__.py).
+        self.assertFalse(s.has_field("eco_indicator_brightness"))
 
     async def test_ignores_other_sources_failures_and_unknown_buttons(self):
         self.settings._telegram_received_cb(
@@ -179,10 +181,12 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
             build(STANDBY_LEVEL, 0),
             [0x64, 0x00, 0x00, 0x14, 0x00, 0x00, 0x64, 0x00, 0x01, 0x64, 0x00],
         )
-        self.assertEqual(
-            build(ECO_INDICATOR_BRIGHTNESS, 10),
-            [0x64, 0x0A, 0x00, 0x14, 0x00, 0x00, 0x0A, 0x00, 0x01, 0x64, 0x00],
-        )
+        # Byte 6 (the read response's 7th byte) is not an independent
+        # setting - EnviroPanel.cs's own write always sends the current
+        # backlight level there - so there is no field for it; it must
+        # survive untouched (unlike the other bytes above, which the
+        # build_write_payload calls changed).
+        self.assertEqual(build(STANDBY_LEVEL, 0)[6], BEHAVIOUR[6])
         self.assertEqual(build(STANDBY_RETURN_DELAY, 30)[3], 30)
         self.assertEqual(build(SOUND_ENABLE, True)[4], 1)
         self.assertEqual(build(WAKE_UP, True)[5], 1)
@@ -403,6 +407,28 @@ class PanelButtonInfoTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(decode_target(TARGET_2_3))
         self.assertIsNone(decode_target([2, 4, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0]))
         self.assertIsNone(decode_target(TARGET_2_1[:5]))
+
+    def test_decode_target_time_is_one_16bit_value(self):
+        # t1:t2 is (t1 << 8 | t2) seconds, not two independent digits - see
+        # HDLSysPF.cs's SetParams (targets.py's _TARGET_TIME_SECONDS_MASK).
+        # t1=0x03, t2=0x00 -> 768s = 12:48, not the "3:00" two independent
+        # bytes would give.
+        self.assertEqual(
+            decode_target([0x02, 0x01, 0x59, 0x02, 0x05, 0x01, 0x64, 0x03, 0x00])["time"],
+            "12:48",
+        )
+        # Bit 15 (t1's 0x80) is an unconfirmed flag, masked off: same 768s.
+        self.assertEqual(
+            decode_target([0x02, 0x01, 0x59, 0x02, 0x05, 0x01, 0x64, 0x83, 0x00])["time"],
+            "12:48",
+        )
+        # A flagged-but-zero-duration entry is still shown raw by
+        # format_target, since that checks the raw bytes, not "time".
+        flagged_zero = decode_target(
+            [0x02, 0x01, 0x59, 0x02, 0x05, 0x01, 0x64, 0x80, 0x00]
+        )
+        self.assertEqual(flagged_zero["time"], "0:00")
+        self.assertEqual(format_target(flagged_zero), "#59020501648000")
 
     async def test_names_are_stored_per_button(self):
         for payload in (NAME_1, NAME_2, [0x03] + NAME_2[1:]):

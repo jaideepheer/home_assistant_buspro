@@ -78,7 +78,6 @@ STANDBY_LEVEL = "standby_level"
 STANDBY_RETURN_DELAY = "standby_return_delay"
 SOUND_ENABLE = "sound_enable"
 WAKE_UP = "wake_up"
-ECO_INDICATOR_BRIGHTNESS = "eco_indicator_brightness"
 PROXIMITY_SENSING = "proximity_sensing"
 PROXIMITY_SENSITIVITY = "proximity_sensitivity"
 MIN_DIMMING_BRIGHTNESS = "min_dimming_brightness"
@@ -117,7 +116,9 @@ FIELDS = {
     STANDBY_RETURN_DELAY: (BEHAVIOUR_BLOCK, 3, BYTE),
     SOUND_ENABLE: (BEHAVIOUR_BLOCK, 4, FLAG),
     WAKE_UP: (BEHAVIOUR_BLOCK, 5, FLAG),
-    ECO_INDICATOR_BRIGHTNESS: (BEHAVIOUR_BLOCK, 6, PERCENT),
+    # byte 6 is deliberately unmapped - see the BEHAVIOUR_BLOCK byte 6/7
+    # note below (EnviroPanel.cs:577/637): it is not an independent
+    # "eco indicator brightness" setting.
     PROXIMITY_SENSING: (BEHAVIOUR_BLOCK, 8, FLAG),
     PROXIMITY_SENSITIVITY: (BEHAVIOUR_BLOCK, 9, PERCENT),
     MIN_DIMMING_BRIGHTNESS: (PRESS_TIMES_BLOCK, 2, PERCENT),

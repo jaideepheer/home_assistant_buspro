@@ -30,13 +30,18 @@ with ``[0xF8]``; this class does the same.
     backlight brightness, despite occupying the position this fork
     previously used for that), ``b3`` standby-return delay in seconds
     (20..150), ``b4`` key press beep ("Sound enable"), ``b5`` wake up and
-    trigger, ``b6`` indicator brightness in eco mode (percent), ``b8``
-    proximity sensing, ``b9`` proximity sensitivity (percent). ``b0`` is eco
-    mode and its delay in one: 10..99 is the delay in seconds with eco
-    enabled, 100 (0x64) means eco disabled. ``b2`` is the standby-return
-    target page, a device-type-dependent encoded value (not implemented -
-    see ``frmEnviro.cs``'s ``cbPage``/``rbPage1``/``rbPage2`` handling).
-    ``b7`` and ``b10`` are kept as read.
+    trigger, ``b8`` proximity sensing, ``b9`` proximity sensitivity
+    (percent). ``b0`` is eco mode and its delay in one: 10..99 is the delay
+    in seconds with eco enabled, 100 (0x64) means eco disabled. ``b2`` is
+    the standby-return target page, a device-type-dependent encoded value
+    (not implemented - see ``frmEnviro.cs``'s ``cbPage``/``rbPage1``/
+    ``rbPage2`` handling). ``b6`` is *not* an independent "eco indicator
+    brightness" setting (a previous reverse-engineering guess, now
+    removed): ``EnviroPanel.cs``'s own write (line 577) always sends the
+    current backlight level there (the same value as ``levels``'s ``b0``),
+    and its read (``DownloadColorDLPInfoToDevice``) never stores ``b6``/
+    ``b7`` into any named field at all - both are kept as read, unmapped.
+    ``b10`` is also kept as read.
 
 ``press_times`` (0xE0E0/0xE0E2)
     The reply is ``[0xF8, *6 bytes]``, the write is those 6 bytes plus two
@@ -75,7 +80,12 @@ Button names and targets, from the ``Button setting`` tab:
 ``0xE000 [button, n]`` -> ``0xE001 [button, n, type, subnet, device, channel,
 param, t1, t2]``
     Target ``n`` (1-based). Type 0x59 is "single channel control": param is
-    the level (0x64 == ON) and ``t1:t2`` the time shown as "Param 3". A target
+    the level (0x64 == ON) and ``t1:t2`` the time shown as "Param 3" - one
+    16-bit big-endian value in seconds (``t1 << 8 | t2``, confirmed via
+    HDL's own decompiled Setup Tool - ``HDLSysPF.cs``'s ``SetParams``, the
+    "single channel control" branch), not two independent digits; bit 15
+    of that value is a flag of unconfirmed meaning on this panel family and
+    is masked off (see ``targets.py``'s ``decode_target``). A target
     with type 0x00 / 0xFF or subnet 0xFF is unused and ends the list. In the
     two-action modes (``MODE_ACTIONS``) the second action's list starts at
     slot 50. Written with ``0xE002`` (same layout, acknowledged with
@@ -95,7 +105,6 @@ from .fields import (  # noqa: F401
     COMPENSATION_RANGE,
     ECO_DELAY,
     ECO_DELAY_RANGE,
-    ECO_INDICATOR_BRIGHTNESS,
     ECO_MODE,
     FIRST_ACTION,
     LONG_PRESS,
