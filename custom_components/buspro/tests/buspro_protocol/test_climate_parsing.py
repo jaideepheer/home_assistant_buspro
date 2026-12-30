@@ -62,8 +62,11 @@ def _make_floor_heating(channel_number=None):
 
 class TestClimateReadPanelACResponse(unittest.TestCase):
     """Opcode 0xE3DB — panel AC status.
-    command byte at payload[0]: 3 → status; 2 → mode; 4 → current+target
-    temperature.
+    command byte at payload[0]: 3 → status; 2 → mode; 4 → target (cool
+    setpoint) temperature only - per the official opcode PDF command 4 is
+    "Cooling Temp", never the live ambient reading (that only ever arrives
+    via BroadcastTemperatureResponse, see TestClimateBroadcastTemperature
+    Response below).
     """
     def setUp(self):
         self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
@@ -93,11 +96,12 @@ class TestClimateReadPanelACResponse(unittest.TestCase):
         )
         self.assertEqual(device.mode, 1)
 
-    def test_command4_sets_temperature(self):
+    def test_command4_sets_target_temperature_not_ambient(self):
         device = _make_climate()
         device._telegram_received_cb(_telegram(OperateCode.ReadPanelACResponse, [4, 23]))
-        self.assertEqual(device.temperature, 23)
         self.assertEqual(device.target_temperature, 23)
+        self.assertEqual(device.normal_temperature, 23)
+        self.assertIsNone(device.temperature)
 
     def test_command_other_no_update(self):
         device = _make_climate()
@@ -330,6 +334,27 @@ class TestClimateBroadcastTemperatureResponse(unittest.TestCase):
         device._telegram_received_cb(_telegram(OperateCode.BroadcastTemperatureResponse, [0, 21]))
         self.assertEqual(device.temperature, 21)
 
+    def test_short_form_negative_sign_magnitude_decoded(self):
+        """Short form (2-byte payload): payload[1] is sign-magnitude, per
+        HDL Buspro Setup Tool's own fallback for this opcode (frmTool.cs,
+        case "E3E5": ``byte - 128`` when the high bit is set) - not a plain
+        unsigned byte."""
+        device = _make_climate()
+        device._telegram_received_cb(_telegram(OperateCode.BroadcastTemperatureResponse, [0, 128 + 5]))
+        self.assertEqual(device.temperature, -5)
+
+    def test_long_form_float_decoded(self):
+        """Long form (6-byte payload): the float at payload[2:6], not the
+        redundant rounded byte at payload[1] - confirmed against HDL Buspro
+        Setup Tool's own live decoder (frmTool.cs, case "E3E5": Array.Copy
+        from Tmp[27:31] when Tmp.Length > 30, i.e. payload[2:6])."""
+        device = _make_climate()
+        float_bytes = list(struct.pack("<f", 13.5))
+        device._telegram_received_cb(
+            _telegram(OperateCode.BroadcastTemperatureResponse, [0, 14] + float_bytes)
+        )
+        self.assertAlmostEqual(device.temperature, 13.5, places=3)
+
     def test_short_payload_no_update(self):
         device = _make_climate()
         device._telegram_received_cb(_telegram(OperateCode.BroadcastTemperatureResponse, [0]))
@@ -435,7 +460,9 @@ class TestFloorHeatingControlStatusResponse(unittest.TestCase):
 class TestFloorHeatingModuleStatusResponse(unittest.TestCase):
     """Opcode 0x1C5F — module floor heating.
     work byte at payload[1]: lower nibble = on/off, upper nibble = work_type.
-    current temperature at payload[9]; heating output at payload[10].
+    current temperature at payload[9] (sign-magnitude byte, per HDL Buspro
+    Setup Tool's own decompiled frmFH.cs decode of this same field); valve
+    flag at payload[10].
     """
     def setUp(self):
         self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
@@ -483,7 +510,16 @@ class TestFloorHeatingModuleStatusResponse(unittest.TestCase):
                                                self._payload(current=23, p11=5)))
         self.assertEqual(device.temperature, 23)
 
-    def test_heating_output_at_payload_10(self):
+    def test_negative_current_temperature_sign_bit_decoded(self):
+        """High bit set -> negative, per the Setup Tool's own decode of
+        this field (frmFH.cs) - payload[9] used to be read as a plain
+        unsigned byte here, unlike every other current-temperature field."""
+        device = _make_floor_heating()
+        device._telegram_received_cb(_telegram(OperateCode.ReadFloorHeatingModuleStatusResponse,
+                                               self._payload(current=128 + 5)))
+        self.assertEqual(device.temperature, -5)
+
+    def test_valve_at_payload_10(self):
         device = _make_floor_heating()
         device._telegram_received_cb(_telegram(OperateCode.ReadFloorHeatingModuleStatusResponse,
                                                self._payload(valve=1)))

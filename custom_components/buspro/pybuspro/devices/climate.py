@@ -119,7 +119,18 @@ class Climate(Device):
                 self._status_received = True
                 self._on_confirmed_update()
             elif command == PanelACCommand.TEMPERATURE.value:
-                self._current_temperature = value
+                # Per the official opcode PDF ("6. Panel control", 0xE3D8/
+                # E3DA) command 4 is explicitly "Cooling Temp" - the AC's
+                # cool-mode setpoint, 0-84 range - never the live ambient
+                # reading. The Setup Tool's own live panel forms (frmDLP.cs/
+                # frmPanel.cs) confirm this split too: the setpoint
+                # (sbCoolTemp) and the displayed ambient (lbACTempValue) are
+                # always distinct fields, never the same byte. Writing this
+                # into self._current_temperature as well used to clobber the
+                # true ambient (from BroadcastTemperatureResponse below)
+                # with the setpoint on every status read/confirmation - the
+                # AC showed its ~27 C cool setpoint as "current temperature"
+                # while the room was 11-15 C.
                 self._normal_temperature = value
                 self._temperature_received = True
                 self._on_confirmed_update()
@@ -141,8 +152,11 @@ class Climate(Device):
                 self._on_confirmed_update()
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
-            if len(telegram.payload) >= 2:
-                self._current_temperature = telegram.payload[1]
+            # The AC's own ambient reading - see Generics.decode_broadcast_
+            # temperature for the two confirmed payload forms.
+            temperature = Generics.decode_broadcast_temperature(telegram.payload)
+            if temperature is not None:
+                self._current_temperature = temperature
                 self._temperature_received = True
                 self._on_confirmed_update()
 
@@ -420,11 +434,12 @@ class FloorHeating(Device):
             OperateCode.ReadFloorHeatingModuleStatusResponse,
             OperateCode.ControlFloorHeatingModuleStatusResponse,
         ):
-            # Verified against HDL Setup Tool captures: the read response
-            # (0x1C5F) and the status broadcast after a write (0x1C5D) share
-            # one layout:
+            # Verified against HDL Buspro Setup Tool's decompiled FH.cs/
+            # frmFH.cs (arayWorkControl, copied from the same two opcodes'
+            # response bytes): the read response (0x1C5F) and the status
+            # broadcast after a write (0x1C5D) share one layout:
             #   [channel, work, temp_type, mode, normal, day, night, away,
-            #    ?, current_temperature, heating_output, ...]
+            #    ?, current_temperature, valve, heating_output(%), ...]
             if len(telegram.payload) < 10:
                 return
             if self._channel_number is not None and telegram.payload[0] != self._channel_number:
@@ -440,7 +455,13 @@ class FloorHeating(Device):
             self._day_temperature = telegram.payload[5]
             self._night_temperature = telegram.payload[6]
             self._away_temperature = telegram.payload[7]
-            self._current_temperature = telegram.payload[9]
+            # Sign-magnitude byte, per the Setup Tool's own decode of this
+            # same field (frmFH.cs: high bit set -> negative, low 7 bits ->
+            # magnitude, with raw 128 special-cased to 0 - already covered
+            # by decode_sign_magnitude_byte since -(0) == 0). Was read as a
+            # plain unsigned byte here, unlike every other current-
+            # temperature field in this file.
+            self._current_temperature = Generics.decode_sign_magnitude_byte(telegram.payload[9])
             if len(telegram.payload) > 10:
                 self._valve = telegram.payload[10]
             self._status_received = True
@@ -467,12 +488,15 @@ class FloorHeating(Device):
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
             if len(telegram.payload) >= 2:
-                # A module broadcasts one temperature per sensor channel
-                # ([channel, integer, float32]); only take this channel's.
+                # A module broadcasts one temperature per sensor channel;
+                # only take this channel's. See Generics.decode_broadcast_
+                # temperature for the two confirmed payload forms.
                 if self._channel_number is not None and telegram.payload[0] != self._channel_number:
                     return
-                self._current_temperature = telegram.payload[1]
-                self._on_confirmed_update()
+                temperature = Generics.decode_broadcast_temperature(telegram.payload)
+                if temperature is not None:
+                    self._current_temperature = temperature
+                    self._on_confirmed_update()
 
     async def read_status(self, dedup=True):
         if self._device_type == FloorHeatingDeviceType.Module:
