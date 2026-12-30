@@ -17,6 +17,8 @@ from .const import (
     CONF_CHANNEL_ENABLED,
     CONF_CHANNEL_LOAD_TYPE,
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_REVERSE,
+    CONF_CHANNEL_TRAVEL_TIME,
     CONF_CHANNELS,
     CONF_COLOR_GROUPS,
     CONF_DEVICE_GROUP,
@@ -86,6 +88,9 @@ CHANNEL_SCHEMA = vol.Schema({
     # Required only for a generic mixed-output model's channels; see
     # yaml_compat/devices.py.
     vol.Optional(CONF_CHANNEL_LOAD_TYPE): vol.In((DEVICE_TYPE_RELAY, DEVICE_TYPE_DIMMER)),
+    # Cover channels only; see const.py.
+    vol.Optional(CONF_CHANNEL_REVERSE): cv.boolean,
+    vol.Optional(CONF_CHANNEL_TRAVEL_TIME): vol.All(cv.positive_float, vol.Range(min=0.1)),
 })
 
 # Dimmers only: channels (red, green, blue[, white]) driven as one light.

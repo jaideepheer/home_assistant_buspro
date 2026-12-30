@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Cover `reverse` and `travel_time_seconds`.** A curtain channel can now be
+  set per device, in the options flow (on the device channels step) or with
+  `reverse` / `travel_time_seconds` in device-centric YAML. `reverse` swaps
+  open/close and the status readback for a curtain motor wired backwards.
+  `travel_time_seconds` (seconds for a full open or close) enables a
+  client-side estimated position and the set-position slider for hardware
+  that reports none. Left unset, behavior is unchanged: no swap, open/close/
+  stop only, no position.
 - **Per-unit AC capability limits.** An AC's supported HVAC modes and target
   temperature range can now be set per device, in the options flow (on the
   AC's device details step) or with `hvac_modes` / `min_temp` / `max_temp` in

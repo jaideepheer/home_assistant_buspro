@@ -19,6 +19,8 @@ from ..const import (
     CONF_CHANNEL_ENABLED,
     CONF_CHANNEL_LOAD_TYPE,
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_REVERSE,
+    CONF_CHANNEL_TRAVEL_TIME,
     CONF_CHANNELS,
     CONF_COLOR_GROUPS,
     CONF_DEVICE_GROUP,
@@ -29,6 +31,7 @@ from ..const import (
     CONF_OBJECT_ID,
     CONF_SUGGESTED_AREA,
     CONF_UNIQUE_ID,
+    DEVICE_TYPE_COVER,
     DEVICE_TYPE_DIMMER,
     DEVICE_TYPE_RELAY,
     DOMAIN,
@@ -90,6 +93,25 @@ def _load_types(
             return None
         channel_types[key] = load_type
     return channel_types
+
+
+def _cover_channel_overrides(yaml_channels: list[dict] | None, keys: list) -> dict:
+    """Per-channel ``reverse``/``travel_time_seconds`` for cover channels,
+    copied through as-is (both are optional; a channel that sets neither
+    gets no entry, keeping build_channel_records' output unchanged)."""
+    overrides = {}
+    for channel in yaml_channels or ():
+        key = _channel_key(channel.get(CONF_CHANNEL_NUMBER), keys)
+        if key is None:
+            continue
+        fields = {}
+        if CONF_CHANNEL_REVERSE in channel:
+            fields[CONF_CHANNEL_REVERSE] = bool(channel[CONF_CHANNEL_REVERSE])
+        if CONF_CHANNEL_TRAVEL_TIME in channel:
+            fields[CONF_CHANNEL_TRAVEL_TIME] = float(channel[CONF_CHANNEL_TRAVEL_TIME])
+        if fields:
+            overrides[key] = fields
+    return overrides
 
 
 def _group_channel_keys(
@@ -209,8 +231,14 @@ def device_record(
         if identity:
             existing[key] = identity
 
+    channel_overrides = (
+        _cover_channel_overrides(yaml_channels, keys)
+        if device_type == DEVICE_TYPE_COVER
+        else None
+    )
     channels = build_channel_records(
-        DOMAIN, address, device_type, keys, names, existing, channel_types
+        DOMAIN, address, device_type, keys, names, existing, channel_types,
+        channel_overrides,
     )
     for record in channels:
         if record[CONF_CHANNEL_NUMBER] in disabled:

@@ -12,6 +12,9 @@ from custom_components.buspro import config_flow as cf
 from custom_components.buspro.flow import options as options_flow
 from custom_components.buspro.const import (
     CONF_AC_HVAC_MODES,
+    CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_REVERSE,
+    CONF_CHANNEL_TRAVEL_TIME,
     CONF_DEVICE_TYPE,
     CONF_HOST,
     CONF_MANAGED_DEVICES,
@@ -25,6 +28,7 @@ from custom_components.buspro.const import (
     DEFAULT_CLIENT_ADDRESS,
     DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
     DEVICE_TYPE_AC,
+    DEVICE_TYPE_COVER,
     DEVICE_TYPE_MIXED_OUTPUT,
 )
 from custom_components.buspro.pybuspro.helpers.enums import PanelACMode
@@ -190,6 +194,63 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         finally:
             cf.vol.Schema = original_schema
             cf.selector.SelectSelector = original_select
+            if had_select_mode:
+                cf.selector.SelectSelectorMode = original_select_mode
+            else:
+                del cf.selector.SelectSelectorMode
+
+    async def test_cover_device_options_flow_reverse_and_travel_time(self):
+        entry = _FakeEntry(
+            data={CONF_HOST: '1.1.1.1', CONF_PORT: 6000},
+            options={},
+        )
+        flow = cf.BusproOptionsFlow(entry)
+        flow.hass = _FakeHass()
+
+        original_schema = cf.vol.Schema
+        original_select = cf.selector.SelectSelector
+        original_number = cf.selector.NumberSelector
+        original_boolean = cf.selector.BooleanSelector
+        had_select_mode = hasattr(cf.selector, 'SelectSelectorMode')
+        original_select_mode = getattr(cf.selector, 'SelectSelectorMode', None)
+        cf.vol.Schema = lambda value, *args, **kwargs: value
+        cf.selector.SelectSelector = lambda config=None: config
+        cf.selector.NumberSelector = lambda config=None: config
+        cf.selector.BooleanSelector = lambda config=None: config
+        cf.selector.SelectSelectorMode = SimpleNamespace(DROPDOWN='dropdown')
+        try:
+            await flow.async_step_add_device({CONF_DEVICE_TYPE: DEVICE_TYPE_COVER})
+            details_result = await flow.async_step_device_details({
+                CONF_ADDRESS: '1.2',
+                CONF_NAME: 'Living Room Curtain',
+                CONF_MODEL: 'HDL-MW02.431',
+            })
+            self.assertEqual(details_result['step_id'], 'device_channels')
+            # Reverse/travel-time fields are offered for a cover's channels.
+            self.assertIn('channel_1_reverse', details_result['data_schema'])
+            self.assertIn('channel_1_travel_time', details_result['data_schema'])
+
+            saved_result = await flow.async_step_device_channels({
+                'channel_1': 'Main',
+                'channel_1_reverse': True,
+                'channel_1_travel_time': 15,
+                'channel_2': 'Sheer',
+                'channel_2_reverse': False,
+                'channel_2_travel_time': 0,
+            })
+            device = saved_result['data'][CONF_MANAGED_DEVICES][0]
+            channels = {c[CONF_CHANNEL_NUMBER]: c for c in device['channels']}
+            self.assertTrue(channels[1][CONF_CHANNEL_REVERSE])
+            self.assertEqual(channels[1][CONF_CHANNEL_TRAVEL_TIME], 15.0)
+            # Left at the form's own defaults (off, 0 = unset): neither key
+            # is stored, matching pre-existing behavior exactly.
+            self.assertNotIn(CONF_CHANNEL_REVERSE, channels[2])
+            self.assertNotIn(CONF_CHANNEL_TRAVEL_TIME, channels[2])
+        finally:
+            cf.vol.Schema = original_schema
+            cf.selector.SelectSelector = original_select
+            cf.selector.NumberSelector = original_number
+            cf.selector.BooleanSelector = original_boolean
             if had_select_mode:
                 cf.selector.SelectSelectorMode = original_select_mode
             else:

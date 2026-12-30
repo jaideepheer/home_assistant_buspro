@@ -16,6 +16,8 @@ from ..const import (
     CONF_CHANNEL_ENABLED,
     CONF_CHANNEL_LOAD_TYPE,
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_REVERSE,
+    CONF_CHANNEL_TRAVEL_TIME,
     CONF_CHANNELS,
     CONF_DEVICE_GROUP,
     CONF_DEVICE_TYPE,
@@ -152,6 +154,10 @@ def _normalize_device_centric(
             validated_channel[CONF_UNIQUE_ID] = channel[CONF_UNIQUE_ID]
         if CONF_CHANNEL_LOAD_TYPE in channel:
             validated_channel[CONF_CHANNEL_LOAD_TYPE] = channel[CONF_CHANNEL_LOAD_TYPE]
+        if CONF_CHANNEL_REVERSE in channel:
+            validated_channel[CONF_CHANNEL_REVERSE] = channel[CONF_CHANNEL_REVERSE]
+        if CONF_CHANNEL_TRAVEL_TIME in channel:
+            validated_channel[CONF_CHANNEL_TRAVEL_TIME] = channel[CONF_CHANNEL_TRAVEL_TIME]
 
         validated_channels.append(validated_channel)
 

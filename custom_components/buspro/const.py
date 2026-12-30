@@ -29,6 +29,19 @@ CONF_CHANNEL_ENABLED = "enabled"
 CONF_CHANNEL_LOAD_TYPE = "load_type"
 # Dimmer channels driven together as one RGB / RGBW light.
 CONF_COLOR_GROUPS = "color_groups"
+# Cover channels only. Swaps which physical command (open vs close) Home
+# Assistant's open/close actions send, and how the module's own open/close
+# status echo is read back - for a curtain motor wired so HDL's open/close
+# sense is backwards relative to the room. Default: no swap, today's
+# behavior.
+CONF_CHANNEL_REVERSE = "reverse"
+DEFAULT_CHANNEL_REVERSE = False
+# Cover channels only. Seconds a curtain takes to fully open/close. The
+# hardware reports no position of its own; setting this enables a
+# client-side estimated position (and Home Assistant's set-position
+# slider). Left unset (the default): no estimate, open/close/stop only,
+# exactly as before this existed.
+CONF_CHANNEL_TRAVEL_TIME = "travel_time_seconds"
 # Splits one physical address's channels across several HA devices/areas; a
 # device-centric YAML entry omitting this belongs to the default device (the
 # whole address), keeping pre-existing Device Registry identity unchanged.

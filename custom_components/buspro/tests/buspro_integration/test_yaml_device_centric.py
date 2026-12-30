@@ -187,6 +187,62 @@ class DeviceRecordTest(unittest.TestCase):
         self.assertEqual(built[1]["device_type"], "relay")
         self.assertEqual(built[2]["device_type"], "dimmer")
 
+    def test_cover_reverse_and_travel_time_pass_through(self):
+        record = device_record(
+            {
+                "address": "5.1",
+                "name": "Curtain",
+                "model": "HDL-MW02.431",
+                "device_type": "cover",
+                "channels": [
+                    {"number": 1, "name": "Main", "reverse": True, "travel_time_seconds": 18},
+                    {"number": 2, "name": "Sheer"},
+                ],
+            },
+            DEVICE_CATALOG,
+            LOGGER,
+        )
+        channels = _channels(record)
+        self.assertTrue(channels[1]["reverse"])
+        self.assertEqual(channels[1]["travel_time_seconds"], 18.0)
+        self.assertNotIn("reverse", channels[2])
+        self.assertNotIn("travel_time_seconds", channels[2])
+
+    def test_cover_reverse_and_travel_time_survive_yaml_normalization(self):
+        raw = [
+            {
+                "address": "5.2",
+                "name": "Curtain",
+                "model": "HDL-MW02.431",
+                "device_type": "cover",
+                "channels": [
+                    {"number": 1, "name": "Main", "reverse": True, "travel_time_seconds": 20},
+                ],
+            }
+        ]
+        normalized = normalize_dual_mode(raw, DEVICE_CATALOG, LOGGER)
+        record = device_record(normalized[0], DEVICE_CATALOG, LOGGER)
+        channels = _channels(record)
+        self.assertTrue(channels[1]["reverse"])
+        self.assertEqual(channels[1]["travel_time_seconds"], 20.0)
+
+    def test_cover_reverse_and_travel_time_unset_by_default(self):
+        """Backward compatibility: a plain cover channel carries neither key."""
+        record = device_record(
+            {
+                "address": "5.3",
+                "name": "Curtain",
+                "model": "HDL-MW02.431",
+                "device_type": "cover",
+                "channels": [{"number": 1, "name": "Main"}],
+            },
+            DEVICE_CATALOG,
+            LOGGER,
+        )
+        channel = _channels(record)[1]
+        self.assertNotIn("reverse", channel)
+        self.assertNotIn("travel_time_seconds", channel)
+
     def test_capabilities_and_no_channel_list(self):
         record = device_record(
             {"address": "3.1", "name": "AC", "model": "HDL-M/HVAC8.1", "device_type": "ac"},

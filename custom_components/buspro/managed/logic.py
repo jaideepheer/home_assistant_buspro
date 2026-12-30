@@ -188,11 +188,18 @@ def build_channel_records(
     names=None,
     existing_channels=None,
     channel_types=None,
+    extra=None,
 ):
-    """Build channels while preserving existing registry identities."""
+    """Build channels while preserving existing registry identities.
+
+    ``extra`` optionally maps a channel key to a dict of further fields
+    (e.g. a cover channel's ``reverse``/``travel_time_seconds``) merged
+    into that channel's record as-is.
+    """
     names = names or {}
     existing_channels = existing_channels or {}
     channel_types = channel_types or {}
+    extra = extra or {}
     address_part = address.replace(".", "_")
     records = []
     for channel in channel_keys:
@@ -214,6 +221,8 @@ def build_channel_records(
         }
         if channel in channel_types:
             record["device_type"] = effective_type
+        if channel in extra:
+            record.update(extra[channel])
         records.append(record)
     return records
 
