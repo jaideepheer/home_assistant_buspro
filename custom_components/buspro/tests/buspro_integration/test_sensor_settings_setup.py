@@ -143,7 +143,6 @@ class SensorSettingsSetupTest(unittest.TestCase):
                 "buspro-2.12-settings-constant_lighting_kp",
                 "buspro-2.12-settings-constant_lighting_ki",
                 "buspro-2.13-settings-temperature_compensation_12in1",
-                "buspro-2.13-settings-illuminance_compensation_12in1",
                 "buspro-2.10-settings-pir_sensitivity",
                 "buspro-2.10-settings-temperature_compensation",
                 "buspro-2.10-settings-constant_lighting_lux",

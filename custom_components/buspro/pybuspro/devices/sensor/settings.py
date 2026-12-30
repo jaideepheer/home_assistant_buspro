@@ -139,12 +139,21 @@ BLOCKS = {
     # enums.py. write() below treats a None write_response as "assume
     # success, let the next scheduled read confirm it" instead of waiting
     # on an ack that may never come under this name.
+    # length=1, not the 4 the decompiled Sensor_12in1.cs implied: live
+    # capture against two real devices (100.240, 100.129) both answered
+    # with exactly [success, 0] - one data byte, not four. Either this
+    # firmware only ever reports the first field, or 0x1641 isn't quite
+    # what Sensor_12in1.cs's ParamSensors read implied for this hardware
+    # revision - unresolved, but the 1-byte reality is what to decode
+    # against. illuminance_compensation_12in1 (which would have been
+    # byte index 1) has no evidence of actually existing in this
+    # response and is intentionally not in FIELDS below.
     COMPENSATION_12IN1_BLOCK: _Block(
         OperateCode.ReadSensor12in1Compensation,
         OperateCode.ReadSensor12in1CompensationResponse,
         OperateCode.WriteSensor12in1Compensation,
         None,
-        4,
+        1,
     ),
 }
 
@@ -155,11 +164,12 @@ FLAG_INDEX = 13
 TEMPERATURE_COMPENSATION = "temperature_compensation"
 ILLUMINANCE_COMPENSATION = "illuminance_compensation"
 # Same capability, but for a 12in1-family device (a different block/opcode -
-# see COMPENSATION_12IN1_BLOCK); kept as distinct field names since FIELDS
+# see COMPENSATION_12IN1_BLOCK); kept as a distinct field name since FIELDS
 # is one flat, module-wide table and a field name can only point at one
-# block.
+# block. No illuminance_compensation_12in1: live capture showed this
+# block is only 1 byte, with no evidence of a second (illuminance) field -
+# see COMPENSATION_12IN1_BLOCK's own comment.
 TEMPERATURE_COMPENSATION_12IN1 = "temperature_compensation_12in1"
-ILLUMINANCE_COMPENSATION_12IN1 = "illuminance_compensation_12in1"
 PIR_SENSITIVITY = "pir_sensitivity"
 SENSOR_BROADCAST = "sensor_broadcast"
 TEMPERATURE_SENSOR = "temperature_sensor"
@@ -204,7 +214,6 @@ FIELDS = {
     CONSTANT_LIGHTING_CYCLE: (CONSTANT_LIGHTING_BLOCK, 7, TENTHS),
     CONSTANT_LIGHTING_MIN_BRIGHTNESS: (CONSTANT_LIGHTING_BLOCK, 8, PERCENT),
     TEMPERATURE_COMPENSATION_12IN1: (COMPENSATION_12IN1_BLOCK, 0, SIGNED),
-    ILLUMINANCE_COMPENSATION_12IN1: (COMPENSATION_12IN1_BLOCK, 1, SIGNED),
 }
 
 _SUCCESS = SuccessOrFailure.Success.value[0]

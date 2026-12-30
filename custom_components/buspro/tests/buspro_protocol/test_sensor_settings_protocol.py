@@ -22,7 +22,6 @@ from pybuspro.devices.sensor import (  # noqa: E402
     CONSTANT_LIGHTING_MIN_BRIGHTNESS,
     DRY_CONTACT_1,
     ILLUMINANCE_COMPENSATION,
-    ILLUMINANCE_COMPENSATION_12IN1,
     LOGIC_CONDITION,
     PIR_LED,
     PIR_SENSOR,
@@ -402,7 +401,8 @@ class Compensation12in1Test(unittest.IsolatedAsyncioTestCase):
     re-reads instead of waiting on an ack."""
 
     MS08M = (2, 13)
-    READ = [0xF8, 0, 0, 0, 0]  # [success, temp, illuminance, b2, b3]
+    # [success, temp] - live-captured length (see COMPENSATION_12IN1_BLOCK).
+    READ = [0xF8, 0]
 
     async def asyncSetUp(self):
         self.bus = _Bus()
@@ -423,7 +423,6 @@ class Compensation12in1Test(unittest.IsolatedAsyncioTestCase):
     def test_read_response_decodes_sign_magnitude(self):
         block = list(self.READ)
         block[1] = 0x85  # -5 C
-        block[2] = 0x64  # +100 lx
         self.settings._telegram_received_cb(
             _telegram(
                 OperateCode.ReadSensor12in1CompensationResponse, block, self.MS08M
@@ -431,9 +430,6 @@ class Compensation12in1Test(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             self.settings.value(TEMPERATURE_COMPENSATION_12IN1), -5
-        )
-        self.assertEqual(
-            self.settings.value(ILLUMINANCE_COMPENSATION_12IN1), 100
         )
 
     async def test_write_does_not_wait_for_an_ack(self):
