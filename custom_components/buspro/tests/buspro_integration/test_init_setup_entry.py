@@ -13,7 +13,10 @@ from custom_components.buspro.const import (
     CONF_RECEIVE_PORT,
     CONF_CLIENT_ADDRESS,
     CONF_MANAGED_DEVICES,
+    CONF_STATE_RECONCILE_INTERVAL,
     DEFAULT_CLIENT_ADDRESS,
+    DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
+    DOMAIN,
 )
 from custom_components.buspro.managed import managed_device_info
 
@@ -123,6 +126,44 @@ class SetupEntryTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(mod.services_registered)
         finally:
             buspro_init.BusproModule = orig
+
+
+class LegacyYamlSetupReconcileIntervalTests(unittest.IsolatedAsyncioTestCase):
+    """The legacy top-level ``buspro:`` YAML gateway (async_setup, as
+    opposed to a config-entry's async_setup_entry) must also be able to
+    tune the periodic safety-net reconcile interval - previously only the
+    config-entry options step could."""
+
+    async def _run_setup(self, domain_config):
+        orig = buspro_init.BusproModule
+        _FakeModule.created.clear()
+        buspro_init.BusproModule = _FakeModule
+        try:
+            hass = _FakeHass()
+            ok = await buspro_init.async_setup(hass, {DOMAIN: domain_config})
+            self.assertTrue(ok)
+            self.assertEqual(len(_FakeModule.created), 1)
+            return _FakeModule.created[0]
+        finally:
+            buspro_init.BusproModule = orig
+
+    async def test_configured_value_reaches_the_module(self):
+        mod = await self._run_setup({
+            CONF_HOST: '1.1.1.1',
+            CONF_PORT: 6000,
+            CONF_STATE_RECONCILE_INTERVAL: 120,
+        })
+        self.assertEqual(mod.state_reconcile_interval_seconds, 120)
+
+    async def test_omitted_value_falls_back_to_the_default(self):
+        mod = await self._run_setup({
+            CONF_HOST: '1.1.1.1',
+            CONF_PORT: 6000,
+        })
+        self.assertEqual(
+            mod.state_reconcile_interval_seconds,
+            DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
+        )
 
 
 class _FakeDevice:

@@ -6,7 +6,6 @@ https://home-assistant.io/components/...
 """
 
 import logging
-from datetime import timedelta
 
 from homeassistant.components.sensor import (
     SensorEntity,
@@ -60,8 +59,6 @@ from .helpers.entity import managed_channel_state
 from homeassistant.helpers import entity_registry as er
 
 
-SCAN_INTERVAL = timedelta(minutes=2)
-
 _LOGGER = logging.getLogger(__name__)
 
 # The catalog capability key is "illuminance"; YAML uses HA's ILLUMINANCE
@@ -97,12 +94,16 @@ def _compound_sensor_entities(hass, module):
             if sensor_type not in SENSOR_TYPES:
                 continue
 
+            # Any value above 0 opts this entity into the periodic poll
+            # fallback; BusproSensor sources the actual cadence from the
+            # user-configurable reconcile interval (see its __init__), not
+            # from this number's magnitude.
             devices.append(
                 BusproSensor(
                     hass,
                     sensor,
                     sensor_type,
-                    entity_config[CONF_SCAN_INTERVAL],
+                    entity_config[CONF_SCAN_INTERVAL] > 0,
                     entity_config[CONF_OFFSET],
                     entity_config[CONF_OBJECT_ID],
                     entity_config.get(CONF_UNIQUE_ID),
@@ -140,13 +141,16 @@ def _managed_sensor_entities(hass, module, config_entry):
             # dispatched to every device object at this address, so a single
             # illuminance poll refreshes temperature, humidity and motion on
             # all sibling entities too — only this channel needs to poll.
-            scan_interval = 1 if sensor_type in ILLUMINANCE_TYPES else 0
+            # The boolean below only gates whether this channel polls at
+            # all; the actual cadence (when it does) is the user-configurable
+            # reconcile interval - see BusproSensor.__init__.
+            needs_poll = sensor_type in ILLUMINANCE_TYPES
             entities.append(
                 BusproSensor(
                     hass,
                     sensor,
                     sensor_type,
-                    scan_interval,
+                    needs_poll,
                     "0",
                     channel[CONF_OBJECT_ID],
                     channel[CONF_UNIQUE_ID],
@@ -170,7 +174,7 @@ class BusproSensor(BusproDeviceEntity, SensorEntity):
         hass,
         device,
         sensor_type,
-        scan_interval,
+        needs_poll,
         offset,
         object_id,
         unique_id=None,
@@ -204,9 +208,14 @@ class BusproSensor(BusproDeviceEntity, SensorEntity):
         self._brightness = None
         self._humidity = None
 
-        self._should_poll = False
-        if scan_interval > 0:
-            self._should_poll = True
+        # Routed through the shared BusproDeviceEntity poll timer (keyed off
+        # this capability's own _reconcile_identifier below) instead of
+        # should_poll/the platform's SCAN_INTERVAL, so a capability that
+        # needs an active-read fallback (e.g. illuminance - see
+        # _managed_sensor_entities) follows the same user-configurable
+        # reconcile interval every other entity type does, and is skipped
+        # whenever a push already confirmed it fresh.
+        self._polling_interval = self._reconcile_interval(module) if needs_poll else None
         self.entity_id = generate_entity_id("sensor.{}", object_id, None, hass)
 
     @callback
@@ -226,11 +235,6 @@ class BusproSensor(BusproDeviceEntity, SensorEntity):
         self._device.register_device_updated_cb(after_update_callback)
 
     @property
-    def should_poll(self):
-        """No polling needed within Buspro unless explicitly set."""
-        return self._should_poll
-
-    @property
     def _reconcile_identifier(self):
         """This capability's own freshness identity, not the whole shared
         device - several of these entities read the same underlying
@@ -240,7 +244,7 @@ class BusproSensor(BusproDeviceEntity, SensorEntity):
         pybuspro/devices/sensor/status.py's per-field ``_mark_updated``)."""
         return f"{self._device.device_identifier}-{self._sensor_type}"
 
-    async def async_update(self):
+    async def async_update(self, *args):
         await self._device.read_sensor_status()
 
     @property

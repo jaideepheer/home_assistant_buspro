@@ -96,7 +96,11 @@ async def async_setup_platform(hass, config, async_add_entites, discovery_info=N
                 hass,
                 sensor,
                 sensor_type,
-                interval,
+                # Any value above 0 opts this entity into the periodic poll
+                # fallback; BusproSensor sources the actual cadence from the
+                # (here, legacy-platform-default) reconcile interval, not
+                # from this number's magnitude - see its __init__.
+                interval > 0,
                 offset,
                 object_id,
                 unique_id,
