@@ -32,6 +32,7 @@ from .const import (
     CONF_UNIQUE_ID,
     CONF_CHANNELS,
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_POLL_INTERVAL,
     CONF_DEVICE_TYPE,
     CONF_ENTITIES,
     CONF_PROFILE,
@@ -191,19 +192,37 @@ def _managed_binary_sensor_entities(hass, module, config_entry):
             )
             if not create:
                 continue
+            # Motion has no passive push path fast enough on its own for
+            # some families (the 12in1 family's only update mechanism is a
+            # fixed ~60s heartbeat, confirmed this session with no faster
+            # broadcast path found) - opting it into the same per-channel
+            # active-poll-fallback mechanism illuminance already uses (see
+            # sensor.py's needs_poll) lets a user trade bus traffic for
+            # latency on just this one channel via CONF_CHANNEL_POLL_INTERVAL
+            # and/or BusproPollIntervalNumber, instead of being stuck at
+            # whatever a device's own broadcast cadence happens to be.
+            needs_poll = sensor_type == CONF_MOTION
+            poll_override = (
+                module.get_poll_interval_override(
+                    address, sensor_type, default=channel.get(CONF_CHANNEL_POLL_INTERVAL)
+                )
+                if needs_poll
+                else None
+            )
             entities.append(
                 BusproBinarySensor(
                     hass,
                     sensor,
                     sensor_type,
                     None,
-                    0,
+                    needs_poll,
                     channel[CONF_OBJECT_ID],
                     channel[CONF_UNIQUE_ID],
                     name=channel[CONF_NAME],
                     device_info=info,
                     module=module,
                     channel_enabled=channel_enabled,
+                    poll_interval_override=poll_override,
                 )
             )
     return entities
@@ -228,6 +247,7 @@ class BusproBinarySensor(BusproDeviceEntity, BinarySensorEntity):
         device_info=None,
         module=None,
         channel_enabled=True,
+        poll_interval_override=None,
     ):
         self._hass = hass
         self._device = device
@@ -248,9 +268,35 @@ class BusproBinarySensor(BusproDeviceEntity, BinarySensorEntity):
         # that opts into an active-read fallback follows the same
         # user-configurable reconcile interval every other entity type
         # does, and is skipped whenever a push already confirmed it fresh.
-        self._polling_interval = self._reconcile_interval(module) if needs_poll else None
+        # poll_interval_override (see poll_interval.py), when given, wins
+        # over that shared interval for just this one entity - same
+        # mechanism as BusproSensor's own illuminance fallback in sensor.py.
+        self._poll_interval_override = poll_interval_override
+        self._polling_interval = (
+            self._reconcile_interval(
+                module,
+                override_seconds=(
+                    poll_interval_override.value if poll_interval_override else None
+                ),
+            )
+            if needs_poll
+            else None
+        )
 
         self.entity_id = generate_entity_id("binary_sensor.{}", object_id, None, hass)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        if self._poll_interval_override is not None:
+            self._poll_interval_override.add_listener(self._on_poll_interval_changed)
+
+    async def async_will_remove_from_hass(self):
+        if self._poll_interval_override is not None:
+            self._poll_interval_override.remove_listener(self._on_poll_interval_changed)
+        await super().async_will_remove_from_hass()
+
+    def _on_poll_interval_changed(self, new_value):
+        self._reschedule_polling(new_value)
 
     @callback
     def async_register_callbacks(self):

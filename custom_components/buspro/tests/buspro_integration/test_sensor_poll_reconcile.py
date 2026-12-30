@@ -14,7 +14,7 @@ import sys
 import types
 import unittest
 from datetime import timedelta
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from tests.bootstrap import ensure_homeassistant_stubs
 
@@ -39,7 +39,11 @@ def _install_platform_stubs():
     sensor_mod = mk("homeassistant.components.sensor")
 
     class SensorEntity:  # pragma: no cover - stub
-        pass
+        async def async_added_to_hass(self):
+            pass
+
+        async def async_will_remove_from_hass(self):
+            pass
 
     sensor_mod.SensorEntity = SensorEntity
     sensor_mod.SensorStateClass = enum.Enum("SensorStateClass", "MEASUREMENT")
@@ -51,7 +55,11 @@ def _install_platform_stubs():
     binary_sensor_mod = mk("homeassistant.components.binary_sensor")
 
     class BinarySensorEntity:  # pragma: no cover - stub
-        pass
+        async def async_added_to_hass(self):
+            pass
+
+        async def async_will_remove_from_hass(self):
+            pass
 
     binary_sensor_mod.BinarySensorEntity = BinarySensorEntity
     binary_sensor_mod.BinarySensorDeviceClass = enum.Enum(
@@ -93,8 +101,22 @@ from custom_components.buspro.const import (  # noqa: E402
     DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
 )
 
+from custom_components.buspro.poll_interval import PollIntervalOverride  # noqa: E402
+
 BusproSensor = sensor_platform.BusproSensor
 BusproBinarySensor = binary_sensor_platform.BusproBinarySensor
+
+
+class _FakeEvent:
+    """Deterministic stand-in for homeassistant.helpers.event - records
+    registrations instead of scheduling real timers (mirrors
+    test_entity_reconcile_polling.py's own copy of this helper)."""
+
+    def async_call_later(self, hass, delay, action):
+        return lambda: None
+
+    def async_track_time_interval(self, hass, action, interval):
+        return lambda: None
 
 
 class _FakeDevice:
@@ -114,6 +136,9 @@ class _FakeDevice:
         self.read_sensor_status_calls += 1
 
     def register_device_updated_cb(self, cb):
+        pass
+
+    def unregister_device_updated_cb(self, cb):
         pass
 
 
@@ -243,6 +268,132 @@ class BusproBinarySensorPollTest(unittest.TestCase):
         entity = self._binary_sensor(CONF_MOTION, needs_poll=True)
         asyncio.run(entity.async_update(object()))
         self.assertEqual(entity._device.read_sensor_status_calls, 1)
+
+
+class PollIntervalOverrideWiringTest(unittest.IsolatedAsyncioTestCase):
+    """poll_interval_override (see poll_interval.py and number.py's
+    BusproPollIntervalNumber) must win over the module's configured
+    interval, and a live edit must reschedule the already-running timer -
+    for both BusproSensor (illuminance) and BusproBinarySensor (motion),
+    the two capabilities that opt into this active-poll fallback. Neither
+    had end-to-end coverage before (only PollIntervalOverride's own
+    standalone unit tests in tests/buspro_protocol/test_poll_interval.py
+    existed) - this closes that gap for binary_sensor.py's new motion
+    wiring and, since it costs nothing extra, for sensor.py's existing
+    illuminance wiring too."""
+
+    def setUp(self):
+        patcher1 = patch.dict(
+            sys.modules, {"homeassistant.helpers.event": _FakeEvent()}
+        )
+        patcher2 = patch(
+            "custom_components.buspro.entity.attach_entity_to_physical_device"
+        )
+        patcher1.start()
+        patcher2.start()
+        self.addCleanup(patcher1.stop)
+        self.addCleanup(patcher2.stop)
+
+    async def test_sensor_override_wins_over_the_configured_interval(self):
+        override = PollIntervalOverride(10)
+        entity = BusproSensor(
+            hass=MagicMock(),
+            device=_FakeDevice(),
+            sensor_type=ha_const.ILLUMINANCE,
+            needs_poll=True,
+            offset="0",
+            object_id="test",
+            device_info="stub",
+            module=_module_with_interval(99),
+            poll_interval_override=override,
+        )
+        self.assertEqual(entity._polling_interval, timedelta(seconds=10))
+
+    async def test_sensor_live_edit_reschedules_the_running_timer(self):
+        override = PollIntervalOverride(10)
+        entity = BusproSensor(
+            hass=MagicMock(),
+            device=_FakeDevice(),
+            sensor_type=ha_const.ILLUMINANCE,
+            needs_poll=True,
+            offset="0",
+            object_id="test",
+            device_info="stub",
+            module=_module_with_interval(99),
+            poll_interval_override=override,
+        )
+        await entity.async_added_to_hass()
+        override.set(5)
+        self.assertEqual(entity._polling_interval, timedelta(seconds=5))
+
+    async def test_sensor_removal_stops_listening_to_the_override(self):
+        override = PollIntervalOverride(10)
+        entity = BusproSensor(
+            hass=MagicMock(),
+            device=_FakeDevice(),
+            sensor_type=ha_const.ILLUMINANCE,
+            needs_poll=True,
+            offset="0",
+            object_id="test",
+            device_info="stub",
+            module=_module_with_interval(99),
+            poll_interval_override=override,
+        )
+        await entity.async_added_to_hass()
+        await entity.async_will_remove_from_hass()
+        override.set(5)
+        # Removed: a later edit must not reach an entity that's gone.
+        self.assertEqual(entity._polling_interval, timedelta(seconds=10))
+
+    async def test_binary_sensor_override_wins_over_the_configured_interval(self):
+        override = PollIntervalOverride(10)
+        entity = BusproBinarySensor(
+            hass=MagicMock(),
+            device=_FakeDevice(),
+            sensor_type=CONF_MOTION,
+            device_class=None,
+            needs_poll=True,
+            object_id="test",
+            device_info="stub",
+            module=_module_with_interval(99),
+            poll_interval_override=override,
+        )
+        self.assertEqual(entity._polling_interval, timedelta(seconds=10))
+
+    async def test_binary_sensor_live_edit_reschedules_the_running_timer(self):
+        override = PollIntervalOverride(10)
+        entity = BusproBinarySensor(
+            hass=MagicMock(),
+            device=_FakeDevice(),
+            sensor_type=CONF_MOTION,
+            device_class=None,
+            needs_poll=True,
+            object_id="test",
+            device_info="stub",
+            module=_module_with_interval(99),
+            poll_interval_override=override,
+        )
+        await entity.async_added_to_hass()
+        override.set(1)
+        self.assertEqual(entity._polling_interval, timedelta(seconds=1))
+
+    async def test_binary_sensor_removal_stops_listening_to_the_override(self):
+        override = PollIntervalOverride(10)
+        entity = BusproBinarySensor(
+            hass=MagicMock(),
+            device=_FakeDevice(),
+            sensor_type=CONF_MOTION,
+            device_class=None,
+            needs_poll=True,
+            object_id="test",
+            device_info="stub",
+            module=_module_with_interval(99),
+            poll_interval_override=override,
+        )
+        await entity.async_added_to_hass()
+        await entity.async_will_remove_from_hass()
+        override.set(1)
+        self.assertEqual(entity._polling_interval, timedelta(seconds=10))
 
 
 if __name__ == "__main__":

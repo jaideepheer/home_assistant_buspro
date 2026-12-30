@@ -154,10 +154,16 @@ DEFAULT_AC_MAX_TEMP = 30
 # fallback used until the user sets (or before they ever set) their own value.
 CONF_STATE_RECONCILE_INTERVAL = "state_reconcile_interval"
 DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS = 3600
-# A status-read telegram is sent to every reconciled channel each time this
-# fires; an installation with many channels would flood the bus if a user
-# set this too low. STARTUP_READ_RETRY_DELAYS (pybuspro/devices/device.py)
-# already spaces a single channel's own startup retries no closer than 5s
-# apart and no further than 60s; 30s keeps the periodic safety-net no faster
-# than that per-channel cadence while still being a real floor.
-MIN_STATE_RECONCILE_INTERVAL_SECONDS = 30
+# A status-read telegram is sent to every channel reconciled at this
+# interval, so a low value is only safe when a user opts a *specific*
+# channel into it on purpose (via CONF_CHANNEL_POLL_INTERVAL or
+# BusproPollIntervalNumber - see poll_interval.py), not as this floor's own
+# shared DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS fallback above, which
+# every un-overridden entity still uses regardless of this floor. 1 second
+# is the real floor (HA's own event loop granularity; asyncio can't usefully
+# go faster), deliberately low to let an important sensor with no faster
+# passive-push path (e.g. a 12in1 multisensor's motion, confirmed this
+# session to only broadcast on a fixed ~60s heartbeat with no faster
+# passive mechanism found) be polled close to real-time if the user decides
+# that trade-off is worth it for that one channel.
+MIN_STATE_RECONCILE_INTERVAL_SECONDS = 1

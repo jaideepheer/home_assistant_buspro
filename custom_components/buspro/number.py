@@ -158,12 +158,24 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
 
 def _poll_interval_numbers(module, hass, config_entry):
     """Live override of the reconcile-poll interval for a multisensor
-    channel that has no passive push path at all (currently: illuminance
-    on the "sensors_in_one" family - see sensor.py's ``needs_poll``).
+    channel that has no passive push path fast enough on its own
+    (currently: illuminance on the "sensors_in_one" family - see sensor.py's
+    ``needs_poll`` - and motion, whose only update path on some families is
+    a fixed, slow broadcast heartbeat - see binary_sensor.py's ``needs_poll``).
     Shares one PollIntervalOverride per (address, sensor_type) with the
-    matching BusproSensor - see module.get_poll_interval_override."""
+    matching BusproSensor/BusproBinarySensor - see
+    module.get_poll_interval_override."""
     entity_registry = er.async_get(hass)
     entities = []
+    # Device-centric YAML channel keys are always these plain strings
+    # (sensor.py's ILLUMINANCE_TYPES/binary_sensor.py's CONF_MOTION also
+    # match HA's own constants, needed only for their own entity-creation
+    # path) - not imported from .sensor/.binary_sensor to avoid pulling
+    # those whole platform modules (and their homeassistant.components
+    # imports) into number.py's own test/setup path. Each maps to the HA
+    # domain its own entity is actually created under, so the registry
+    # enabled-state check below looks at the right entity.
+    _POLLABLE_CHANNEL_DOMAINS = {"illuminance": "sensor", "motion": "binary_sensor"}
     for device_config in runtime_managed_devices(hass, config_entry):
         if device_config.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_MULTISENSOR:
             continue
@@ -171,17 +183,11 @@ def _poll_interval_numbers(module, hass, config_entry):
         info = managed_device_info(device_config)
         for channel in device_config[CONF_CHANNELS]:
             sensor_type = channel[CONF_CHANNEL_NUMBER]
-            # Device-centric YAML channel keys are always this plain
-            # string (sensor.py's ILLUMINANCE_TYPES also matches HA's own
-            # ILLUMINANCE constant, needed only for the legacy
-            # entity-centric path number.py doesn't use) - not imported
-            # from .sensor to avoid pulling the whole sensor platform
-            # module (and its homeassistant.components.sensor import)
-            # into number.py's own test/setup path.
-            if sensor_type != "illuminance":
+            domain = _POLLABLE_CHANNEL_DOMAINS.get(sensor_type)
+            if domain is None:
                 continue
             channel_enabled, create = managed_channel_state(
-                entity_registry, "sensor", channel
+                entity_registry, domain, channel
             )
             if not create:
                 continue
