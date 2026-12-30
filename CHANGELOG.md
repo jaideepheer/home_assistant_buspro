@@ -34,11 +34,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Startup reads could leave lights, switches, covers, relays, universal
-  switches, colour lights and the AC panel without data.** Each sent
-  exactly one status read on startup, as floor heating used to; if a module
-  did not answer it, the entity stayed empty until the next periodic poll.
-  They now share the retry (up to five times, until the module answers)
-  that floor heating was already fixed to use.
+  switches, colour lights, the AC panel and sensor devices without data.**
+  Each sent exactly one status read on startup, as floor heating used to; if
+  a module did not answer it, the entity stayed empty until the next
+  periodic poll. They now share the retry (up to five times, until the
+  module answers) that floor heating was already fixed to use. The sensor
+  startup read (multisensor channels, dry contacts, universal-switch
+  inputs, the AC panel's own temperature channel) had been missed when the
+  other device types were migrated to this retry.
+- **The diagnostics capture could not decode several sensor telegrams it
+  claimed to support.** The universal-switch broadcast (0xE017) was listed
+  as sensor evidence but had no decoder branch, so it always decoded to
+  nothing; the universal-switch control echo (0xE01D, used for real-time
+  multisensor motion) and the lux broadcast (0xE441) were not recognized as
+  sensor telegrams at all. A stale, unreachable entry for the broadcast
+  temperature opcode (0xE3E5, already decoded by the climate decoder) is
+  also removed.
 - **A second gateway's devices could show up while editing the first.**
   The options flow's device list and its "edit devices" menu entry were
   only checking for a Buspro-domain identifier, not which config entry
