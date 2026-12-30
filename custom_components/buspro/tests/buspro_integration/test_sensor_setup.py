@@ -108,6 +108,16 @@ class CatalogSensorTest(unittest.TestCase):
         self.assertEqual(self._kwargs()["profile"], DEFAULT_SENSOR_PROFILE)
         self.assertIsNone(self._kwargs()["motion_uv_switch"])
 
+    def test_ms08m_12in1_motion_uses_uv_switch_253_for_instant_push(self):
+        # frm12in1.cs's own checklistSensor labels this exact field
+        # "PIR(UV No.253)" - see catalog/sensor.py's comment. Without this,
+        # motion only ever updates on this family's ~60s
+        # BroadcastSensorStatusAutoResponse heartbeat.
+        config = {"model": "HDL-MS08M.4C", "name": "Bedroom"}
+        catalog_sensor(self.module, ADDRESS, config, None)
+        self.assertEqual(self._kwargs()["profile"], "12in1")
+        self.assertEqual(self._kwargs()["motion_uv_switch"], 253)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -71,6 +71,20 @@ SENSOR_MODELS = {
         device_type=DEVICE_TYPE_MULTISENSOR,
         profile="12in1",
         capabilities=("temperature", "illuminance", "motion"),
+        # Real-time motion push, same mechanism as HDL-MSP02.4C's own
+        # motion_uv_switch above (an immediate broadcast between polls,
+        # instead of waiting on this family's ~60s BroadcastSensorStatus-
+        # AutoResponse/0x1647 heartbeat - confirmed via live capture this
+        # family's own status broadcast only ever fires on that fixed
+        # cadence, never on a PIR edge). frm12in1.cs's own
+        # ``checklistSensor`` items list each "Enable sensor" checkbox's
+        # universal-switch number directly in its label: "PIR(UV No.253)"
+        # (and, not yet used here, "Temperature(UV No.255)",
+        # "Brightness(UV No.254)", "ULtrasonic(UV No.252)", "Dry Contact
+        # 1(UV No.251)", "Dry Contact 2(UV No.250)" - same per-field
+        # broadcast pattern, just not wired to another entity yet since
+        # only motion was reported as too slow).
+        motion_uv_switch=253,
         # Compensation block (0x1641/0x1643) - a different opcode than the
         # "sensors_in_one" family's 0x1600 (see sensor/settings.py's
         # COMPENSATION_12IN1_BLOCK). Range matches the Setup Tool's own
