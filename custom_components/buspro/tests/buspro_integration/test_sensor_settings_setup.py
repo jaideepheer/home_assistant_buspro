@@ -144,6 +144,14 @@ class SensorSettingsSetupTest(unittest.TestCase):
                 "buspro-2.12-settings-constant_lighting_ki",
                 "buspro-2.13-settings-temperature_compensation_12in1",
                 "buspro-2.13-settings-pir_sensitivity_12in1",
+                "buspro-2.13-settings-relay_1_open_delay_12in1",
+                "buspro-2.13-settings-relay_1_protect_time_12in1",
+                "buspro-2.13-settings-relay_1_on_duration_12in1",
+                "buspro-2.13-settings-relay_1_off_duration_12in1",
+                "buspro-2.13-settings-relay_2_open_delay_12in1",
+                "buspro-2.13-settings-relay_2_protect_time_12in1",
+                "buspro-2.13-settings-relay_2_on_duration_12in1",
+                "buspro-2.13-settings-relay_2_off_duration_12in1",
                 "buspro-2.10-settings-pir_sensitivity",
                 "buspro-2.10-settings-temperature_compensation",
                 "buspro-2.10-settings-constant_lighting_lux",
@@ -169,6 +177,24 @@ class SensorSettingsSetupTest(unittest.TestCase):
                 pir_sensitivity_12in1._attr_native_max_value,
             ),
             (1, 100),
+        )
+        relay_1_open_delay = entities["buspro-2.13-settings-relay_1_open_delay_12in1"]
+        relay_1_protect_time = entities["buspro-2.13-settings-relay_1_protect_time_12in1"]
+        relay_2_on_duration = entities["buspro-2.13-settings-relay_2_on_duration_12in1"]
+        self.assertEqual(
+            (relay_1_open_delay._attr_native_min_value, relay_1_open_delay._attr_native_max_value),
+            (0, 25.0),
+        )
+        self.assertEqual(relay_1_open_delay._attr_native_step, 0.1)
+        # Only meaningful under 60 (frm12in1.cs:833) - see
+        # catalog/sensor.py's "HDL-MS08M.4C" entry.
+        self.assertEqual(
+            (relay_1_protect_time._attr_native_min_value, relay_1_protect_time._attr_native_max_value),
+            (0, 59),
+        )
+        self.assertEqual(
+            (relay_2_on_duration._attr_native_min_value, relay_2_on_duration._attr_native_max_value),
+            (0, 3600),
         )
         self.assertEqual(self.settings[(2, 12)].write_flag, 0x01)
         self.assertEqual(self.settings[(2, 10)].write_flag, 0x00)
@@ -268,6 +294,12 @@ class SensorSettingsSetupTest(unittest.TestCase):
                 "buspro-2.13-settings-pir_led",
                 "buspro-2.13-settings-status_led",
                 "buspro-2.13-settings-sensor_broadcast",
+                # relay_1_mode_12in1/relay_2_mode_12in1: the module's own
+                # 2 built-in relay/timer-cycle channels, see
+                # RELAY_1_SETUP_12IN1_BLOCK's module-docstring entry in
+                # pybuspro/devices/sensor/settings.py.
+                "buspro-2.13-settings-relay_1_mode_12in1",
+                "buspro-2.13-settings-relay_2_mode_12in1",
             },
         )
         # ultrasonic/dry contact/UV switch/logic condition stay unexposed:
@@ -281,6 +313,11 @@ class SensorSettingsSetupTest(unittest.TestCase):
         settings = self.settings[(2, 13)]
         asyncio.run(pir.async_turn_on())
         settings.write.assert_awaited_once_with("pir_sensor_12in1", True)
+
+        settings.write.reset_mock()
+        relay_1_mode = entities["buspro-2.13-settings-relay_1_mode_12in1"]
+        asyncio.run(relay_1_mode.async_turn_on())
+        settings.write.assert_awaited_once_with("relay_1_mode_12in1", True)
 
 
 if __name__ == "__main__":

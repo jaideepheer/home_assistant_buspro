@@ -373,6 +373,48 @@ class OperateCode(Enum):
     ReadSensor12in1Sensitivity = b'\x16\x6E'
     ReadSensor12in1SensitivityResponse = b'\x16\x6F'
     WriteSensor12in1Sensitivity = b'\x16\x70'
+
+    # 12in1 sensor family's own built-in 2-channel relay/timer-cycle
+    # configuration block (byte layout: mode, open-delay, protect-time,
+    # ON-duration, OFF-duration - see RELAY_1_SETUP_12IN1_BLOCK's own
+    # comment in sensor/settings.py for the full byte-index citations).
+    # Found in Sensor_12in1.cs's DownloadSensorInfosToDevice/
+    # UploadSensorInfosToDevice (the same per-device "save/load all
+    # settings" batch methods the other 12in1 opcodes above come from):
+    # read opcode 5758 decimal = 0x167E
+    # (``AddBufToSndList(dataPack, 5758, ...)``, Sensor_12in1.cs:957,
+    # ``dataPack[0]`` the 1-based channel number 1 or 2, Sensor_12in1.cs:
+    # 944-947); write opcode 5760 decimal = 0x1680
+    # (``AddBufToSndList(numArray14, 5760, ...)``, Sensor_12in1.cs:476).
+    # ONE opcode pair, not two: the two channels share it and are
+    # distinguished purely by the request's leading channel-number byte -
+    # confirmed by reading the actual call site, not assumed (there is no
+    # second "channel 2" opcode anywhere in this file). No confirmed
+    # write-ack opcode (5761/0x1681 is never checked anywhere in the
+    # decompiled source) - same no-ack approach as ReadSensor12in1
+    # Compensation/Enable/Sensitivity above. NOT live-verified at all
+    # (unlike Compensation/Enable, which were live-captured and both
+    # turned out shorter than decompiled source implied) - treat with the
+    # same suspicion as ReadSensor12in1Sensitivity.
+    ReadSensor12in1RelaySetup = b'\x16\x7E'
+    ReadSensor12in1RelaySetupResponse = b'\x16\x7F'
+    WriteSensor12in1RelaySetup = b'\x16\x80'
+
+    # 12in1 sensor family's relay channel name/remark - a *dedicated*
+    # opcode pair, not the generic ReadChannelRemark/WriteChannelRemark
+    # (0xF00E/0xF00F/0xF010/0xF011) shared by other device kinds: read
+    # opcode 5762 decimal = 0x1682 (``AddBufToSndList(dataPack, 5762,
+    # ...)``, Sensor_12in1.cs:950, same per-channel ``dataPack[0]``
+    # convention as ReadSensor12in1RelaySetup above); write opcode 5764
+    # decimal = 0x1684 (``AddBufToSndList(numArray13, 5764, ...)``,
+    # Sensor_12in1.cs:470). Not currently wired to any entity - this
+    # task's deliverable is the relay setup block above only - but
+    # recorded here since it was explicitly searched for and found, to
+    # save a future task from re-deriving it.
+    ReadSensor12in1RelayName = b'\x16\x82'
+    ReadSensor12in1RelayNameResponse = b'\x16\x83'
+    WriteSensor12in1RelayName = b'\x16\x84'
+
     WriteSensorIndicators = b'\xDB\x3C'
     WriteSensorIndicatorsResponse = b'\xDB\x3D'
     # Same values as QUERY_12in1_FROM_SETUP_TOOL_3 below (Enum alias).

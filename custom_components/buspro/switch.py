@@ -177,6 +177,12 @@ SENSOR_SETTING_SWITCH_NAMES = {
     "uv_switch_1_12in1": "Enable UV switch 1",
     "uv_switch_2_12in1": "Enable UV switch 2",
     "logic_condition_12in1": "Logic status as condition",
+    # RELAY_1_SETUP_12IN1_BLOCK/RELAY_2_SETUP_12IN1_BLOCK's mode byte - see
+    # pybuspro/devices/sensor/settings.py's module docstring. True = Cycle
+    # mode, False = Normal mode (frm12in1.cs's rbRelay1/rbRelay2, the
+    # decompiled source's own "Clycle mode" typo not copied here).
+    "relay_1_mode_12in1": "Relay 1 cycle mode",
+    "relay_2_mode_12in1": "Relay 2 cycle mode",
 }
 
 

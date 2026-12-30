@@ -85,6 +85,14 @@ from .pybuspro.devices.sensor import (
     ILLUMINANCE_COMPENSATION,
     PIR_SENSITIVITY,
     PIR_SENSITIVITY_12IN1,
+    RELAY_1_OFF_DURATION,
+    RELAY_1_ON_DURATION,
+    RELAY_1_OPEN_DELAY,
+    RELAY_1_PROTECT_TIME,
+    RELAY_2_OFF_DURATION,
+    RELAY_2_ON_DURATION,
+    RELAY_2_OPEN_DELAY,
+    RELAY_2_PROTECT_TIME,
     TEMPERATURE_COMPENSATION,
     TEMPERATURE_COMPENSATION_12IN1,
 )
@@ -110,6 +118,30 @@ CONSTANT_LIGHTING_NUMBERS = (
     ),
     (CONSTANT_LIGHTING_KP, "Constant lighting KP", (1, 100), PERCENTAGE, 1),
     (CONSTANT_LIGHTING_KI, "Constant lighting KI", (1, 100), PERCENTAGE, 1),
+)
+
+
+def _relay_setup_12in1_numbers(channel, open_delay, protect_time, on_duration, off_duration):
+    """Number fields for one of the 12in1 sensor's 2 built-in relay
+    channels - see ``RELAY_1_SETUP_12IN1_BLOCK``'s module docstring entry
+    in ``pybuspro/devices/sensor/settings.py`` for the byte citations.
+    Ranges: open delay 0..25.0s (frm12in1.cs's numOpen1/numOpen2, capped
+    at 25.0 - see the module docstring); protect time 0..59s (only
+    meaningful under 60, frm12in1.cs:833); durations 0..3600s (1 hour,
+    the UI clamp for both)."""
+    return (
+        (open_delay, f"Relay {channel} open delay", (0, 25.0), UnitOfTime.SECONDS, 0.1),
+        (protect_time, f"Relay {channel} protect time", (0, 59), UnitOfTime.SECONDS, 1),
+        (on_duration, f"Relay {channel} on duration", (0, 3600), UnitOfTime.SECONDS, 1),
+        (off_duration, f"Relay {channel} off duration", (0, 3600), UnitOfTime.SECONDS, 1),
+    )
+
+
+RELAY_1_SETUP_12IN1_NUMBERS = _relay_setup_12in1_numbers(
+    1, RELAY_1_OPEN_DELAY, RELAY_1_PROTECT_TIME, RELAY_1_ON_DURATION, RELAY_1_OFF_DURATION
+)
+RELAY_2_SETUP_12IN1_NUMBERS = _relay_setup_12in1_numbers(
+    2, RELAY_2_OPEN_DELAY, RELAY_2_PROTECT_TIME, RELAY_2_ON_DURATION, RELAY_2_OFF_DURATION
 )
 
 
@@ -591,6 +623,10 @@ def _sensor_settings_entities(module, hass, config_entry):
             )
         if spec.get("constant_lighting"):
             fields.extend(CONSTANT_LIGHTING_NUMBERS)
+        if spec.get("relay_1_setup_12in1"):
+            fields.extend(RELAY_1_SETUP_12IN1_NUMBERS)
+        if spec.get("relay_2_setup_12in1"):
+            fields.extend(RELAY_2_SETUP_12IN1_NUMBERS)
         for field, name, (minimum, maximum), unit, step in fields:
             entities.append(
                 BusproSensorSettingNumber(
