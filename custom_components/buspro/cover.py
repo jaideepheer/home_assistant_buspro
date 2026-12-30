@@ -42,6 +42,18 @@ _LOGGER = logging.getLogger(__name__)
 # driving the motor for.
 POSITION_TOLERANCE = 2
 
+# Once a move has been reported in progress for longer than this many
+# multiples of travel_time, the travel-time estimate is trusted over the
+# hardware's own opening/closing status. The installed curtain relay family
+# has no real position feedback, and an earlier audit found its status
+# answerback can just echo back the last open/close command forever rather
+# than ever genuinely settling to "stopped" (see
+# pybuspro/devices/cover.py's _telegram_received_cb) - without this, a
+# stuck echo leaves the UI showing "Opening"/"Closing" indefinitely. The
+# margin above 1x travel_time only guards against a real move finishing a
+# little slower than the configured estimate.
+MOVE_TIMEOUT_MARGIN = 1.5
+
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
     """Set up UI-managed Buspro curtain channels."""
@@ -97,6 +109,13 @@ class BusproCover(BusproDeviceEntity, CoverEntity):
     ``SET_POSITION`` by driving open/close for the matching duration. Left
     unconfigured (``travel_time=None``), behavior is unchanged: open/close/
     stop only, no position ever reported.
+
+    The same ``travel_time`` also bounds how long ``is_opening``/
+    ``is_closing`` can stay true: past ``MOVE_TIMEOUT_MARGIN`` x
+    ``travel_time`` the move is forced to its estimated end state, so a
+    curtain relay module that never reports a genuine "stopped" (see
+    pybuspro/devices/cover.py) does not leave the UI stuck mid-move
+    indefinitely. Unconfigured, this guard is inactive too.
     """
 
     def __init__(
@@ -138,6 +157,11 @@ class BusproCover(BusproDeviceEntity, CoverEntity):
         self._position = 0.0
         self._move_direction = 0  # +1 opening, -1 closing, 0 stopped
         self._move_started_at = None
+        # True once MOVE_TIMEOUT_MARGIN has forced a stuck move to be
+        # treated as finished; cleared again the next time the hardware's
+        # own opening/closing/stopped signal actually changes.
+        self._move_timed_out = False
+        self._move_timeout_unsub = None
         self._travel_update_cb = None
         self.entity_id = generate_entity_id("cover.{}", object_id, None, hass)
 
@@ -156,16 +180,30 @@ class BusproCover(BusproDeviceEntity, CoverEntity):
             except ValueError:
                 pass
             self._travel_update_cb = None
+        if self._move_timeout_unsub is not None:
+            self._move_timeout_unsub()
+            self._move_timeout_unsub = None
         await super().async_will_remove_from_hass()
 
     async def _async_travel_tick(self, device):
         """Device-updated callback: note a move starting/ending."""
         self._update_travel_estimate()
 
+    @property
+    def _raw_is_opening(self):
+        """The hardware's own opening signal, before MOVE_TIMEOUT_MARGIN -
+        used internally so the timeout logic itself always sees the real
+        wire state, never its own correction."""
+        return self._device.is_closing if self._invert else self._device.is_opening
+
+    @property
+    def _raw_is_closing(self):
+        return self._device.is_opening if self._invert else self._device.is_closing
+
     def _update_travel_estimate(self):
         """Commit the just-ended move's progress and (re)start timing for
         whichever direction the hardware now reports, if it changed."""
-        direction = 1 if self.is_opening else (-1 if self.is_closing else 0)
+        direction = 1 if self._raw_is_opening else (-1 if self._raw_is_closing else 0)
         if direction == self._move_direction:
             return
         now = time.monotonic()
@@ -173,6 +211,50 @@ class BusproCover(BusproDeviceEntity, CoverEntity):
             self._position = self._estimate_position(now)
         self._move_direction = direction
         self._move_started_at = now if direction != 0 else None
+        # A direction actually changing (including a stale hardware value
+        # repeating after an earlier timeout - see MOVE_TIMEOUT_MARGIN) is
+        # new information, so any prior forced-timeout no longer applies.
+        self._move_timed_out = False
+        self._reschedule_move_timeout()
+
+    def _reschedule_move_timeout(self):
+        """Replace the pending MOVE_TIMEOUT_MARGIN timer for the move just
+        started, or drop it if the move just ended.
+
+        Needs a real ``hass`` to schedule anything - the travel-time unit
+        tests drive ``_update_travel_estimate`` directly without one, which
+        must keep behaving exactly as before this existed.
+        """
+        if self._move_timeout_unsub is not None:
+            self._move_timeout_unsub()
+            self._move_timeout_unsub = None
+        if self._travel_time is None or self._move_direction == 0 or self._hass is None:
+            return
+        from homeassistant.helpers import event
+
+        self._move_timeout_unsub = event.async_call_later(
+            self._hass,
+            self._travel_time * MOVE_TIMEOUT_MARGIN,
+            self._async_move_timed_out,
+        )
+
+    @callback
+    def _async_move_timed_out(self, _now):
+        """MOVE_TIMEOUT_MARGIN x travel_time has passed with the hardware
+        still reporting this move in progress. Force it to the estimated
+        end position and push that state immediately, rather than waiting
+        on a hardware signal that (per pybuspro/devices/cover.py) may never
+        arrive, or on the next reconcile poll, which could just observe the
+        same stuck value again.
+        """
+        self._move_timeout_unsub = None
+        if self._move_direction == 0:
+            return  # a real stop already resolved this; nothing to force
+        self._position = self._estimate_position(time.monotonic())
+        self._move_timed_out = True
+        self._move_direction = 0
+        self._move_started_at = None
+        self.async_write_ha_state()
 
     def _estimate_position(self, now=None):
         """Live 0-100 estimate: the last committed value, extrapolated by
@@ -189,11 +271,15 @@ class BusproCover(BusproDeviceEntity, CoverEntity):
 
     @property
     def is_opening(self):
-        return self._device.is_closing if self._invert else self._device.is_opening
+        if self._travel_time is None:
+            return self._raw_is_opening
+        return self._raw_is_opening and not self._move_timed_out
 
     @property
     def is_closing(self):
-        return self._device.is_opening if self._invert else self._device.is_closing
+        if self._travel_time is None:
+            return self._raw_is_closing
+        return self._raw_is_closing and not self._move_timed_out
 
     @property
     def is_closed(self):

@@ -230,6 +230,127 @@ class PositionEstimateTest(CoverTravelTimeTestBase):
             _fire_update(device)  # same state again; no extra call needed
 
 
+class _FakeMoveTimeoutEvent:
+    """Deterministic stand-in for homeassistant.helpers.event, scoped to
+    the move-timeout tests (mirrors test_entity_reconcile_polling.py's
+    _FakeEvent for the shared reconcile timer)."""
+
+    def __init__(self):
+        self.call_later_calls = []
+        self.cancelled = 0
+
+    def async_call_later(self, hass, delay, action):
+        self.call_later_calls.append((hass, delay, action))
+
+        def _cancel():
+            self.cancelled += 1
+
+        return _cancel
+
+
+class MoveTimeoutTest(CoverTravelTimeTestBase):
+    """A stuck "opening"/"closing" echo (the relay curtain family has no
+    real position feedback and may never report a genuine "stopped" - see
+    pybuspro/devices/cover.py) must still clear within
+    MOVE_TIMEOUT_MARGIN x travel_time instead of leaving the UI stuck."""
+
+    def _entity_with_hass(self, device, travel_time):
+        entity = self.cover.BusproCover(
+            hass=object(),
+            device=device,
+            invert=False,
+            object_id="test_cover",
+            device_info={"identifiers": set()},
+            travel_time=travel_time,
+        )
+        entity.async_write_ha_state = lambda: None
+        return entity
+
+    def test_is_opening_mirrors_device_directly_without_travel_time(self):
+        device = _FakeCoverDevice()
+        entity = self._entity(device, travel_time=None)
+        device._is_opening = True
+        self.assertTrue(entity.is_opening)
+        device._is_opening = False
+        self.assertFalse(entity.is_opening)
+
+    def test_schedules_timeout_when_move_starts(self):
+        device = _FakeCoverDevice()
+        entity = self._entity_with_hass(device, travel_time=10.0)
+        entity.async_register_callbacks()
+        fake_event = _FakeMoveTimeoutEvent()
+
+        with patch.dict(sys.modules, {"homeassistant.helpers.event": fake_event}):
+            device._is_opening = True
+            _fire_update(device)
+
+        self.assertEqual(len(fake_event.call_later_calls), 1)
+        _hass, delay, _action = fake_event.call_later_calls[0]
+        self.assertAlmostEqual(delay, 10.0 * self.cover.MOVE_TIMEOUT_MARGIN)
+
+    def test_real_stop_before_timeout_cancels_it(self):
+        device = _FakeCoverDevice()
+        entity = self._entity_with_hass(device, travel_time=10.0)
+        entity.async_register_callbacks()
+        fake_event = _FakeMoveTimeoutEvent()
+
+        with patch.dict(sys.modules, {"homeassistant.helpers.event": fake_event}):
+            device._is_opening = True
+            _fire_update(device)
+            device._is_opening = False
+            _fire_update(device)
+
+        self.assertEqual(fake_event.cancelled, 1)
+
+    def test_timeout_clears_stuck_opening_state(self):
+        device = _FakeCoverDevice()
+        entity = self._entity_with_hass(device, travel_time=10.0)
+        entity.async_register_callbacks()
+        fake_event = _FakeMoveTimeoutEvent()
+        writes = []
+        entity.async_write_ha_state = lambda: writes.append(None)
+
+        with patch.dict(
+            sys.modules, {"homeassistant.helpers.event": fake_event}
+        ), patch.object(self.cover.time, "monotonic", side_effect=[0.0, 1000.0]):
+            device._is_opening = True
+            _fire_update(device)  # move starts at t=0; also writes once itself
+            _hass, _delay, action = fake_event.call_later_calls[0]
+            self.assertTrue(entity.is_opening)
+            writes.clear()
+
+            action(None)  # the timeout fires "at" t=1000; hardware still stuck
+
+        self.assertFalse(entity.is_opening)
+        self.assertFalse(entity.is_closing)
+        self.assertEqual(entity.current_cover_position, 100)
+        self.assertEqual(len(writes), 1)  # the timeout itself pushed the new state
+
+    def test_timed_out_clears_once_hardware_actually_changes(self):
+        """Once the hardware eventually reports something genuinely new
+        (even a repeat of the same stuck value on a later poll), the
+        earlier forced timeout no longer suppresses is_opening - a fresh
+        timeout is armed for that move instead."""
+        device = _FakeCoverDevice()
+        entity = self._entity_with_hass(device, travel_time=10.0)
+        entity.async_register_callbacks()
+        fake_event = _FakeMoveTimeoutEvent()
+
+        with patch.dict(
+            sys.modules, {"homeassistant.helpers.event": fake_event}
+        ), patch.object(self.cover.time, "monotonic", side_effect=[0.0, 1000.0, 1001.0]):
+            device._is_opening = True
+            _fire_update(device)  # move starts at t=0
+            _, _, action = fake_event.call_later_calls[0]
+            action(None)  # forced timeout at t=1000
+            self.assertFalse(entity.is_opening)
+
+            _fire_update(device)  # another poll, still reporting "opening"
+
+        self.assertTrue(entity.is_opening)
+        self.assertEqual(len(fake_event.call_later_calls), 2)
+
+
 class SetCoverPositionTest(CoverTravelTimeTestBase):
     def test_drives_open_for_the_proportional_duration_then_stops(self):
         device = _FakeCoverDevice()
