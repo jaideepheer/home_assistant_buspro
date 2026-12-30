@@ -109,6 +109,19 @@ SENSOR_MODELS = {
         # the identical 3-byte shape ([0x02, pir_led, status_led]) - so
         # this is the same block/opcode shared across both families, not
         # a new one; only the catalog wiring was missing.
+        #
+        # sensor_broadcast: also the *same* opcode as the sensors_in_one
+        # family's own "Sensor broadcast" (BROADCAST_BLOCK, 0x16B3/0x16B5)
+        # - frm12in1.cs's own ``chbBroadcast``/``btnBroadcast1_Click``/
+        # ``btnBroadcast2_Click`` read/write this exact opcode pair. Live
+        # capture against this exact device (100.240) and 100.129 both
+        # showed it currently reads **disabled (0)**, unlike every
+        # sensors_in_one device captured (all enabled) - exposed here so
+        # it can be tested live (motion's only other update path, the
+        # device's own universal-switch-253 broadcast documented in
+        # motion_uv_switch's comment above, was confirmed NOT firing with
+        # this flag off; whether enabling it activates that broadcast is
+        # what this entity is for testing).
         sensor_settings={
             "temperature_compensation_12in1": (-10, 10),
             "switches": (
@@ -117,6 +130,7 @@ SENSOR_MODELS = {
                 "pir_sensor_12in1",
                 "pir_led",
                 "status_led",
+                "sensor_broadcast",
             ),
         },
     ),
