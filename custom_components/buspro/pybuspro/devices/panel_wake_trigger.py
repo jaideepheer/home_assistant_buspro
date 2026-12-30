@@ -121,6 +121,12 @@ class PanelWakeTrigger(Device):
         await self._send_confirmed(
             "panel wake-trigger setting", control.send, self._value_confirmation()
         )
+        # WritePanelBehaviourResponse is a bare ack (no echoed value, unlike
+        # ControlPanelACResponse's [command, value] - confirmed live), so
+        # this is an optimistic local patch, not a re-confirmed read -
+        # matches the settings classes' write() convention.
+        self._basic_info_18 = 1 if enabled else 0
+        self._on_optimistic_update()
 
     def _value_confirmation(self):
         def matches(telegram):

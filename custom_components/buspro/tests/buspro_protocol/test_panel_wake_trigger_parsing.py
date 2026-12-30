@@ -153,6 +153,24 @@ class TestPanelWakeTriggerCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent.operate_code, OperateCode.WritePanelBehaviour)
         self.assertEqual(sent.payload, [10, 0, 1, 20, 0, 1, 100, 0, 0, 0])
 
+    async def test_control_value_updates_local_value_optimistically(self):
+        """Regression: WritePanelBehaviourResponse is a bare ack with no
+        echoed value, so a successful write must patch local state itself -
+        otherwise the entity keeps showing the pre-write value until the
+        next independent read (the real bug this test guards against)."""
+        buspro = _FakeBus()
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            device = PanelWakeTrigger(buspro, DEVICE_ADDRESS)
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelBehaviourResponse, [10, 0, 1, 20, 0, 0])
+        )
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelLevelsResponse, [100, 100])
+        )
+        self.assertFalse(device.value)
+        await device.control_value(True)
+        self.assertTrue(device.value)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The panel "trigger button on wake" switch never visibly turned on.**
+  The write actually reached the device (confirmed live), but
+  `WritePanelBehaviourResponse` is a bare ack with no echoed value
+  (unlike `ControlPanelACResponse`'s `[command, value]`), and
+  `PanelWakeTrigger` never patched its own local state after a
+  successful write - so the entity kept showing the pre-write value
+  until an unrelated read happened to refresh it. Now patches
+  optimistically on write, matching the settings classes' convention.
 - **A managed device's area could stay empty forever, even with
   `suggested_area` set.** Home Assistant's own `suggested_area` is
   create-only - it silently does nothing on a device that already
