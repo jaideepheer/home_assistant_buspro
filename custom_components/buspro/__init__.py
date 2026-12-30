@@ -45,6 +45,7 @@ from .const import (
     DEFAULT_CLIENT_ADDRESS,
     DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
     DOMAIN,
+    MIN_STATE_RECONCILE_INTERVAL_SECONDS,
 )
 from .helpers.entity import physical_address_of, registry_device_definitions
 from .module import BusproModule
@@ -91,6 +92,13 @@ CONFIG_SCHEMA = vol.Schema({
         vol.Optional(
             CONF_CLIENT_ADDRESS, default=DEFAULT_CLIENT_ADDRESS
         ): vol.All(cv.string, validate_client_address),
+        # Same periodic safety-net re-poll interval the config-entry options
+        # step exposes (see const.py); the legacy top-level YAML gateway had
+        # no way to tune this away from the 1-hour default before.
+        vol.Optional(
+            CONF_STATE_RECONCILE_INTERVAL,
+            default=DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS,
+        ): vol.All(cv.positive_int, vol.Range(min=MIN_STATE_RECONCILE_INTERVAL_SECONDS)),
         vol.Optional(CONF_DEVICES, default=[]): vol.All(cv.ensure_list, [
             vol.Any(COMPOUND_DEVICE_SCHEMA, MANAGED_YAML_DEVICE_SCHEMA)
         ]),
@@ -167,8 +175,17 @@ async def async_setup(hass: HomeAssistant, config: dict):
         domain_config.get(CONF_CLIENT_ADDRESS, DEFAULT_CLIENT_ADDRESS)
     )
 
+    reconcile_interval_seconds = domain_config.get(
+        CONF_STATE_RECONCILE_INTERVAL, DEFAULT_STATE_RECONCILE_INTERVAL_SECONDS
+    )
     module = BusproModule(
-        hass, host, port, send_port, receive_port, client_address
+        hass,
+        host,
+        port,
+        send_port,
+        receive_port,
+        client_address,
+        state_reconcile_interval_seconds=reconcile_interval_seconds,
     )
     runtime_data["yaml_module"] = module
     _set_active_module(hass, module)
