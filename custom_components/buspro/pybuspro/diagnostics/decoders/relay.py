@@ -2,6 +2,12 @@
 
 from typing import Any, Dict, List
 from .base import DeviceTypeDecoder
+from ...helpers.enums import SuccessOrFailure
+
+# 0x0032 "Single channel regulate answerback": payload[1] is 0xF8 on success
+# or 0xF5 on failure (both truthy ints) - see /tmp/hdl_opcodes.txt lines
+# 35-38. Must be compared against this value, not just truthiness.
+_SUCCESS = SuccessOrFailure.Success.value[0]
 
 
 class RelayDecoder(DeviceTypeDecoder):
@@ -34,7 +40,7 @@ class RelayDecoder(DeviceTypeDecoder):
             return {
                 "action": "control_response",
                 "channel": payload[0] if len(payload) > 0 else None,
-                "success": bool(payload[1] if len(payload) > 1 else False),
+                "success": payload[1] == _SUCCESS if len(payload) > 1 else False,
                 "brightness": payload[2] if len(payload) > 2 else None,
             }
 
