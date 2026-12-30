@@ -268,6 +268,67 @@ class DeviceRecordTest(unittest.TestCase):
         self.assertFalse(channels[1]["dimmable"])
         self.assertNotIn("dimmable", channels[2])
 
+    def test_fan_dimmable_override_survives_yaml_normalization(self):
+        """normalize_dual_mode's device-centric channel copy is a separate
+        allowlist from device_record()'s own - calling device_record()
+        directly (as the test above does) never exercises it, which is
+        exactly how this field going missing there went uncaught."""
+        raw = [
+            {
+                "address": "6.2",
+                "name": "Fans",
+                "model": "HDL Buspro Variable-speed Fan Output",
+                "device_type": "fan",
+                "channels": [{"number": 1, "name": "Main", "dimmable": False}],
+            }
+        ]
+        normalized = normalize_dual_mode(raw, DEVICE_CATALOG, LOGGER)
+        record = device_record(normalized[0], DEVICE_CATALOG, LOGGER)
+        self.assertFalse(_channels(record)[1]["dimmable"])
+
+    def test_multisensor_poll_interval_override_pass_through(self):
+        record = device_record(
+            {
+                "address": "7.1",
+                "name": "Sensor",
+                "model": "HDL Buspro Multisensor",
+                "device_type": "multisensor",
+                "channels": [
+                    {"number": "motion", "name": "Motion", "poll_interval_seconds": 3},
+                    {"number": "illuminance", "name": "Illuminance"},
+                ],
+            },
+            DEVICE_CATALOG,
+            LOGGER,
+        )
+        channels = _channels(record)
+        self.assertEqual(channels[CONF_MOTION]["poll_interval_seconds"], 3.0)
+        self.assertNotIn("poll_interval_seconds", channels["illuminance"])
+
+    def test_multisensor_poll_interval_override_survives_yaml_normalization(self):
+        """Live-confirmed this session: a motion channel's YAML
+        poll_interval_seconds never reached entity.py's _schedule_polling
+        (it kept using the 1-hour default) because normalize_dual_mode's
+        own channel allowlist silently dropped it - device_record() on its
+        own (the test above) was already correct and gave false
+        confidence."""
+        raw = [
+            {
+                "address": "7.2",
+                "name": "Sensor",
+                "model": "HDL Buspro Multisensor",
+                "device_type": "multisensor",
+                "channels": [
+                    {"number": "motion", "name": "Motion", "poll_interval_seconds": 3},
+                ],
+            }
+        ]
+        normalized = normalize_dual_mode(raw, DEVICE_CATALOG, LOGGER)
+        record = device_record(normalized[0], DEVICE_CATALOG, LOGGER)
+        self.assertEqual(
+            _channels(record)[CONF_MOTION]["poll_interval_seconds"], 3.0
+        )
+
     def test_capabilities_and_no_channel_list(self):
         record = device_record(
             {"address": "3.1", "name": "AC", "model": "HDL-M/HVAC8.1", "device_type": "ac"},

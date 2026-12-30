@@ -13,9 +13,11 @@ from homeassistant.const import (
 
 from ..const import (
     CONF_CHANNEL_COUNT,
+    CONF_CHANNEL_DIMMABLE,
     CONF_CHANNEL_ENABLED,
     CONF_CHANNEL_LOAD_TYPE,
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_POLL_INTERVAL,
     CONF_CHANNEL_REVERSE,
     CONF_CHANNEL_TRAVEL_TIME,
     CONF_CHANNELS,
@@ -158,6 +160,18 @@ def _normalize_device_centric(
             validated_channel[CONF_CHANNEL_REVERSE] = channel[CONF_CHANNEL_REVERSE]
         if CONF_CHANNEL_TRAVEL_TIME in channel:
             validated_channel[CONF_CHANNEL_TRAVEL_TIME] = channel[CONF_CHANNEL_TRAVEL_TIME]
+        if CONF_CHANNEL_DIMMABLE in channel:
+            validated_channel[CONF_CHANNEL_DIMMABLE] = channel[CONF_CHANNEL_DIMMABLE]
+        # Multisensor illuminance/motion channels with no passive push path
+        # fast enough on their own (see poll_interval.py); this allowlist
+        # silently dropped it for every device-centric YAML device until
+        # now - confirmed live this session (a motion channel's YAML-set
+        # poll_interval_seconds never reached entity.py's _schedule_polling,
+        # which kept using the 1-hour default) even though schema.py's
+        # CHANNEL_SCHEMA and yaml_compat/devices.py's channel_overrides
+        # merge were both already correct on their own.
+        if CONF_CHANNEL_POLL_INTERVAL in channel:
+            validated_channel[CONF_CHANNEL_POLL_INTERVAL] = channel[CONF_CHANNEL_POLL_INTERVAL]
 
         validated_channels.append(validated_channel)
 

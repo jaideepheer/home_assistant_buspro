@@ -202,8 +202,6 @@ def _managed_binary_sensor_entities(hass, module, config_entry):
             # and/or BusproPollIntervalNumber, instead of being stuck at
             # whatever a device's own broadcast cadence happens to be.
             needs_poll = sensor_type == CONF_MOTION
-            if needs_poll:
-                _LOGGER.warning("DIAG channel dict for motion: %s", channel)
             poll_override = (
                 module.get_poll_interval_override(
                     address, sensor_type, default=channel.get(CONF_CHANNEL_POLL_INTERVAL)
