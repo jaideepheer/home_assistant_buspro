@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from tests.bootstrap import ensure_homeassistant_stubs
 
@@ -11,8 +12,10 @@ from custom_components.buspro.const import (
     CONF_SEND_PORT,
     CONF_RECEIVE_PORT,
     CONF_CLIENT_ADDRESS,
+    CONF_MANAGED_DEVICES,
     DEFAULT_CLIENT_ADDRESS,
 )
+from custom_components.buspro.managed import managed_device_info
 
 
 class _FakeConfigEntry:
@@ -120,6 +123,124 @@ class SetupEntryTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(mod.services_registered)
         finally:
             buspro_init.BusproModule = orig
+
+
+class _FakeDevice:
+    def __init__(self, id, identifiers, area_id=None):
+        self.id = id
+        self.identifiers = identifiers
+        self.area_id = area_id
+
+
+class _FakeArea:
+    def __init__(self, id):
+        self.id = id
+
+
+class _FakeDeviceRegistryForAreas:
+    def __init__(self, devices):
+        self._devices = devices
+        self.updated = []
+
+    def async_get_device(self, identifiers=None, connections=None):
+        for device in self._devices:
+            if identifiers and set(device.identifiers) & identifiers:
+                return device
+        return None
+
+    def async_update_device(self, device_id, **kwargs):
+        for device in self._devices:
+            if device.id == device_id:
+                for key, value in kwargs.items():
+                    setattr(device, key, value)
+                self.updated.append((device_id, kwargs))
+                return device
+        return None
+
+
+class _FakeAreaRegistryByName:
+    def __init__(self, areas):
+        self._areas = areas
+
+    def async_get_area_by_name(self, name):
+        return self._areas.get(name)
+
+
+class ReconcileDeviceAreasTests(unittest.TestCase):
+    def _device_config(self, suggested_area=None):
+        config = {
+            "address": "1.10",
+            "name": "Sons Room AC",
+            "model": "HDL Buspro AC Controller",
+            "device_type": "ac",
+            "channels": [{"number": "climate", "name": "Sons Room AC"}],
+        }
+        if suggested_area is not None:
+            config["suggested_area"] = suggested_area
+        return config
+
+    def test_updates_an_existing_device_whose_area_drifted(self):
+        device_config = self._device_config("Sons Room")
+        identifiers = managed_device_info(device_config)["identifiers"]
+        device = _FakeDevice(id="dev1", identifiers=identifiers, area_id=None)
+        device_registry = _FakeDeviceRegistryForAreas([device])
+        area_registry = _FakeAreaRegistryByName({"Sons Room": _FakeArea(id="area1")})
+
+        entry = _FakeConfigEntry(data={}, options={CONF_MANAGED_DEVICES: [device_config]})
+        hass = _FakeHass()
+
+        with patch.object(buspro_init.dr, "async_get", return_value=device_registry), \
+             patch.object(buspro_init.ar, "async_get", return_value=area_registry):
+            buspro_init._reconcile_device_areas(hass, entry)
+
+        self.assertEqual(device.area_id, "area1")
+        self.assertEqual(device_registry.updated, [("dev1", {"area_id": "area1"})])
+
+    def test_does_not_touch_a_device_already_in_the_right_area(self):
+        device_config = self._device_config("Sons Room")
+        identifiers = managed_device_info(device_config)["identifiers"]
+        device = _FakeDevice(id="dev1", identifiers=identifiers, area_id="area1")
+        device_registry = _FakeDeviceRegistryForAreas([device])
+        area_registry = _FakeAreaRegistryByName({"Sons Room": _FakeArea(id="area1")})
+
+        entry = _FakeConfigEntry(data={}, options={CONF_MANAGED_DEVICES: [device_config]})
+        hass = _FakeHass()
+
+        with patch.object(buspro_init.dr, "async_get", return_value=device_registry), \
+             patch.object(buspro_init.ar, "async_get", return_value=area_registry):
+            buspro_init._reconcile_device_areas(hass, entry)
+
+        self.assertEqual(device_registry.updated, [])
+
+    def test_no_suggested_area_is_a_no_op(self):
+        device_config = self._device_config(suggested_area=None)
+        device_registry = _FakeDeviceRegistryForAreas([])
+        area_registry = _FakeAreaRegistryByName({})
+
+        entry = _FakeConfigEntry(data={}, options={CONF_MANAGED_DEVICES: [device_config]})
+        hass = _FakeHass()
+
+        with patch.object(buspro_init.dr, "async_get", return_value=device_registry), \
+             patch.object(buspro_init.ar, "async_get", return_value=area_registry):
+            buspro_init._reconcile_device_areas(hass, entry)  # must not raise
+
+        self.assertEqual(device_registry.updated, [])
+
+    def test_unresolvable_area_name_is_skipped(self):
+        """The Area CRD hasn't been created yet - don't guess, wait for
+        the next reload once it exists."""
+        device_config = self._device_config("Nonexistent Room")
+        device_registry = _FakeDeviceRegistryForAreas([])
+        area_registry = _FakeAreaRegistryByName({})
+
+        entry = _FakeConfigEntry(data={}, options={CONF_MANAGED_DEVICES: [device_config]})
+        hass = _FakeHass()
+
+        with patch.object(buspro_init.dr, "async_get", return_value=device_registry), \
+             patch.object(buspro_init.ar, "async_get", return_value=area_registry):
+            buspro_init._reconcile_device_areas(hass, entry)  # must not raise
+
+        self.assertEqual(device_registry.updated, [])
 
 
 if __name__ == '__main__':

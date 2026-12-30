@@ -31,6 +31,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command instead. `MODE` is now `6`; `LOCK` (`2`) is named explicitly so
   a future command doesn't guess into it again.
 
+### Fixed
+
+- **A managed device's area could stay empty forever, even with
+  `suggested_area` set.** Home Assistant's own `suggested_area` is
+  create-only - it silently does nothing on a device that already
+  exists, which happens whenever the matching Area didn't exist yet the
+  first time that device was set up (e.g. this integration's own areas
+  being added incrementally). `_reconcile_device_areas()` now explicitly
+  corrects a managed device's `area_id` to match its configured
+  `suggested_area` on every setup, not just once.
+
 ### Added
 
 - **Wall panel lock and backlight, as real HA entities.** A panel's own

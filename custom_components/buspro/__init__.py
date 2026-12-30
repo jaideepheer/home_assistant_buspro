@@ -29,7 +29,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import area_registry as ar, device_registry as dr
 
 from .catalog import DEVICE_CATALOG, MODEL_NOTES, emit_model_support_notes
 from .const import (
@@ -39,6 +39,7 @@ from .const import (
     CONF_RECEIVE_PORT,
     CONF_SEND_PORT,
     CONF_STATE_RECONCILE_INTERVAL,
+    CONF_SUGGESTED_AREA,
     DATA_BUSPRO,
     DATA_BUSPRO_CONFIG,
     DEFAULT_CLIENT_ADDRESS,
@@ -53,7 +54,7 @@ from .schema import (
     parse_client_address,
     validate_client_address,
 )
-from .managed import runtime_managed_devices, yaml_device_owner
+from .managed import managed_device_info, runtime_managed_devices, yaml_device_owner
 from .yaml_compat import is_device_centric, normalize_dual_mode
 from .yaml_compat.devices import device_records as yaml_device_records
 
@@ -231,6 +232,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
 
     _log_yaml_device_conflicts(hass, config_entry)
     _set_device_addresses(hass, config_entry)
+    _reconcile_device_areas(hass, config_entry)
     _log_model_support_notes(hass, config_entry)
 
     await hass.config_entries.async_forward_entry_setups(
@@ -311,6 +313,34 @@ def _set_device_addresses(hass: HomeAssistant, config_entry: ConfigEntry) -> Non
                 connections=device.connections,
                 serial_number=address,
             )
+
+
+def _reconcile_device_areas(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+    """Enforce each managed device's configured ``suggested_area`` on every
+    setup, not just once.
+
+    Home Assistant's own ``suggested_area`` is create-only: passing it
+    again for a device that already exists does nothing, by design. A
+    device created before its matching Area existed yet - e.g. during
+    this integration's own early setup, before every area a later config
+    change adds had been created - stays area-less forever unless
+    something explicitly fixes it. Every setting here is meant to come
+    from config (YAML or the UI), never a manual Device Registry edit
+    (that's for experiments only), so correct any drift on every reload.
+    """
+    device_registry = dr.async_get(hass)
+    area_registry = ar.async_get(hass)
+    for device_config in runtime_managed_devices(hass, config_entry):
+        suggested = device_config.get(CONF_SUGGESTED_AREA)
+        if not suggested:
+            continue
+        area = area_registry.async_get_area_by_name(suggested)
+        if area is None:
+            continue
+        identifier = next(iter(managed_device_info(device_config)["identifiers"]))
+        entry = device_registry.async_get_device(identifiers={identifier})
+        if entry is not None and entry.area_id != area.id:
+            device_registry.async_update_device(entry.id, area_id=area.id)
 
 
 async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:

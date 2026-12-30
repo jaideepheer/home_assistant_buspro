@@ -140,6 +140,16 @@ def ensure_homeassistant_stubs():
                 d for d in self.devices.values()
                 if identifiers and set(getattr(d, "identifiers", ())) & identifiers
             ]
+        def async_get_device(self, identifiers=None, connections=None):
+            matches = self.async_get_devices(identifiers=identifiers, connections=connections)
+            return matches[0] if matches else None
+        def async_update_device(self, device_id, **kwargs):
+            for device in self.devices.values():
+                if getattr(device, "id", None) == device_id:
+                    for key, value in kwargs.items():
+                        setattr(device, key, value)
+                    return device
+            return None
     ha_dr.async_get = lambda hass: _FakeRegistry()
     ha_dr.async_entries_for_config_entry = lambda registry, config_entry_id: list(
         registry.devices.values()
@@ -152,6 +162,13 @@ def ensure_homeassistant_stubs():
         def __init__(self):
             self.entities = {}
     ha_er.async_get = lambda hass: _FakeEntityRegistry()
+    ha_ar = types.ModuleType('homeassistant.helpers.area_registry')
+    class _FakeAreaRegistry:  # pragma: no cover - stub
+        def __init__(self):
+            self.areas = {}
+        def async_get_area_by_name(self, name):
+            return self.areas.get(name)
+    ha_ar.async_get = lambda hass: _FakeAreaRegistry()
     ha_selector = types.ModuleType('homeassistant.helpers.selector')
     ha_selector.selector = lambda cfg: cfg
     ha_selector.TextSelector = lambda cfg=None: None
@@ -180,6 +197,7 @@ def ensure_homeassistant_stubs():
     sys.modules['homeassistant.helpers.config_validation'] = ha_cv
     sys.modules['homeassistant.helpers.device_registry'] = ha_dr
     sys.modules['homeassistant.helpers.entity_registry'] = ha_er
+    sys.modules['homeassistant.helpers.area_registry'] = ha_ar
     sys.modules['homeassistant.helpers.selector'] = ha_selector
     sys.modules['homeassistant.helpers.translation'] = ha_translation
     sys.modules['homeassistant.const'] = ha_const
