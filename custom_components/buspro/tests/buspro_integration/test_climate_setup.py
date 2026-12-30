@@ -266,6 +266,30 @@ class BusproACClimateTest(unittest.TestCase):
         device.control_ac_status.assert_not_called()
         device.control_ac_mode.assert_not_called()
 
+    def test_turn_on_restores_the_last_known_mode(self):
+        """A prior status read reported heat; turning back on must not
+        silently switch the unit to cool."""
+        entity, device = self._entity()
+        device.mode = 1  # heat, per test_hvac_mode_decodes_each_byte's table
+
+        asyncio.run(entity.async_turn_on())
+
+        self.assertTrue(device.is_on)
+        self.assertEqual(device.mode, 1)
+        self.assertEqual(entity.hvac_mode, self.climate.HVACMode.HEAT)
+
+    def test_turn_on_falls_back_to_cool_when_no_mode_is_known_yet(self):
+        """Before any status read has completed (startup), there is no
+        prior mode to restore - this preserves the pre-existing
+        behaviour for that one case."""
+        entity, device = self._entity()
+        self.assertIsNone(device.mode)  # no status read has completed yet
+
+        asyncio.run(entity.async_turn_on())
+
+        self.assertTrue(device.is_on)
+        self.assertEqual(entity.hvac_mode, self.climate.HVACMode.COOL)
+
     # -- periodic reconcile poll -----------------------------------------------
 
     def test_default_reconcile_interval_matches_constant(self):

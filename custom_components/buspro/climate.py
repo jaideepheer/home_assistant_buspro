@@ -368,7 +368,11 @@ class BusproACClimate(_BusproClimateBase):
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     async def async_turn_on(self) -> None:
-        await self.async_set_hvac_mode(HVACMode.COOL)
+        # Restore whatever mode the device last reported; only fall back to
+        # cool when no status read has completed yet (self._device.mode is
+        # still None), which keeps today's behaviour for that one case.
+        last_mode = _AC_MODE_TO_HVAC_MODE.get(self._device.mode, HVACMode.COOL)
+        await self.async_set_hvac_mode(last_mode)
 
     async def async_set_hvac_mode(self, hvac_mode: str) -> None:
         if hvac_mode == HVACMode.OFF:
