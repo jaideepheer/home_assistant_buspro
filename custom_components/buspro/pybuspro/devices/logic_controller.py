@@ -25,6 +25,19 @@ MIN_LOGIC_GROUP = 1
 MAX_LOGIC_GROUP = 12
 _GROUP_REMARK_LENGTH = 20
 
+# Fixed leading byte Logic.cs's readEquitmentEnable/saveEquitmentEnable send
+# ahead of the enable flag; unexplained in that source too (not a group/
+# channel index - the equipment-enable flag is a single, module-wide value).
+_EQUIPMENT_ENABLE_HEADER_BYTE = 1
+
+# Extra delay after initial_refresh_delay before the one-shot settings read
+# starts, so it does not race _refresh_loop's own first read.
+_SETTINGS_READ_START_OFFSET_SECONDS = 2
+# Spacing between each of the 12 logic groups' remark reads below, same
+# purpose as sibling settings modules' _READ_SPACING_SECONDS (see e.g.
+# pybuspro/devices/relay/settings.py).
+_GROUP_REMARK_READ_SPACING_SECONDS = 1
+
 
 def decode_firmware_version(payload):
     """Decode firmware payloads without assuming one HDL firmware format."""
@@ -160,10 +173,12 @@ class LogicControllerDiagnostics(Device):
         with HDL's own Setup Tool) is only picked up on the next reload.
         """
         try:
-            await asyncio.sleep(initial_refresh_delay + 2)
+            await asyncio.sleep(
+                initial_refresh_delay + _SETTINGS_READ_START_OFFSET_SECONDS
+            )
             await self.read_equipment_enable()
             for group in range(MIN_LOGIC_GROUP, MAX_LOGIC_GROUP + 1):
-                await asyncio.sleep(1)
+                await asyncio.sleep(_GROUP_REMARK_READ_SPACING_SECONDS)
                 await self.read_group_remark(group)
         except asyncio.CancelledError:
             pass
@@ -204,7 +219,7 @@ class LogicControllerDiagnostics(Device):
         control = _GenericControl(self._buspro)
         control.subnet_id, control.device_id = self._device_address
         control.operate_code = OperateCode.ReadLogicEquipmentEnable
-        control.payload = [1]
+        control.payload = [_EQUIPMENT_ENABLE_HEADER_BYTE]
         await control.send()
 
     async def write_equipment_enable(self, enabled):
@@ -213,7 +228,7 @@ class LogicControllerDiagnostics(Device):
         control = _GenericControl(self._buspro)
         control.subnet_id, control.device_id = self._device_address
         control.operate_code = OperateCode.WriteLogicEquipmentEnable
-        control.payload = [1, 1 if enabled else 0]
+        control.payload = [_EQUIPMENT_ENABLE_HEADER_BYTE, 1 if enabled else 0]
         await self._send_confirmed(
             "logic equipment enable", control.send, self._equipment_enable_confirmation()
         )
