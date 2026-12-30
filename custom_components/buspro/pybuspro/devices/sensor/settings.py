@@ -100,12 +100,18 @@ BLOCKS = {
         OperateCode.WriteSensorSettingsResponse,
         14,
     ),
+    # 11, not 12: live-captured responses from two real devices (Kitchen
+    # 100.115, Entrance 100.225) both arrived exactly one byte shorter
+    # than the previously-assumed length - the real wire block only ever
+    # carries bytes 0..10 (no field in FIELDS below maps to index 11
+    # either). At 12, every real response was silently rejected by the
+    # length check and the five "Enable * sensor" switches never loaded.
     ENABLE_BLOCK: _Block(
         OperateCode.ReadSensorEnableSettings,
         OperateCode.ReadSensorEnableSettingsResponse,
         OperateCode.WriteSensorEnableSettings,
         OperateCode.WriteSensorEnableSettingsResponse,
-        12,
+        11,
     ),
     BROADCAST_BLOCK: _Block(
         OperateCode.ReadSensorBroadcast,

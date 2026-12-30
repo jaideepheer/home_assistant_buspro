@@ -231,11 +231,12 @@ class SensorSettingsTest(unittest.IsolatedAsyncioTestCase):
 
 # 2.11 (HDL-MSP07M.4C) reads, matching its Setup Tool page: temperature,
 # brightness, PIR, UV switch 1 and logic enabled; dry contacts, UV switch 2
-# and both LEDs disabled.
-MSP07M_ENABLE_READ = [0xF8, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1]
+# and both LEDs disabled. 11 data bytes (indices 0..10), not 12 - see
+# ENABLE_BLOCK's own comment for why.
+MSP07M_ENABLE_READ = [0xF8, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1]
 MSP07M_INDICATOR_READ = [0xF8, 2, 0, 0]
 # 2.10 baseline as written by the Setup Tool, and its single-option writes.
-MSP07M_ENABLE = [1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0]
+MSP07M_ENABLE = [1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 1]
 
 
 class SensorOptionsTest(unittest.IsolatedAsyncioTestCase):
@@ -246,6 +247,20 @@ class SensorOptionsTest(unittest.IsolatedAsyncioTestCase):
 
     def _receive(self, operate_code, payload):
         self.settings._telegram_received_cb(_telegram(operate_code, payload, MSP07M))
+
+    async def test_enable_block_accepts_live_captured_11_byte_response(self):
+        """Real responses captured live from Kitchen (100.115) and Entrance
+        (100.225) were both exactly 11 data bytes - one short of the
+        previously-assumed 12, which silently dropped every one of them."""
+        settings = SensorSettings(self.bus, MSP07M)
+        self.addCleanup(settings.close)
+        kitchen_capture = [0xF8, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0]
+        settings._telegram_received_cb(
+            _telegram(OperateCode.ReadSensorEnableSettingsResponse, kitchen_capture, MSP07M)
+        )
+        self.assertTrue(settings.loaded(PIR_SENSOR))
+        self.assertTrue(settings.value(TEMPERATURE_SENSOR))
+        self.assertFalse(settings.value(PIR_SENSOR))
 
     async def test_enable_block_decodes_checkboxes(self):
         self._receive(OperateCode.ReadSensorEnableSettingsResponse, MSP07M_ENABLE_READ)
