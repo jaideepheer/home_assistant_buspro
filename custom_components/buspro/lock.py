@@ -99,20 +99,20 @@ class BusproPanelLock(BusproDeviceEntity, LockEntity):
         self.entity_id = generate_entity_id("lock.{}", object_id, None, hass)
 
     async def async_update(self, *args):
-        await self._device.read_lock()
+        await self._device.read_value()
 
     @property
     def is_locked(self):
-        return self._device.locked
+        return self._device.value
 
     async def async_lock(self, **kwargs):
         if not self._channel_enabled:
             raise HomeAssistantError("Buspro channel is not configured")
-        await self._device.control_lock(True)
+        await self._device.control_value(True)
         self.async_write_ha_state()
 
     async def async_unlock(self, **kwargs):
         if not self._channel_enabled:
             raise HomeAssistantError("Buspro channel is not configured")
-        await self._device.control_lock(False)
+        await self._device.control_value(False)
         self.async_write_ha_state()

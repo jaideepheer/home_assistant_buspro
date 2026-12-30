@@ -10,12 +10,28 @@ Buspro Setup Tool edits).
 import logging
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTime
+from homeassistant.const import CONF_NAME, EntityCategory, PERCENTAGE, UnitOfTime
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity import generate_entity_id
 
-from .const import DATA_BUSPRO_CONFIG
+from .entity import BusproDeviceEntity
+from .const import (
+    CONF_CHANNEL_NUMBER,
+    CONF_CHANNELS,
+    CONF_DEVICE_TYPE,
+    CONF_OBJECT_ID,
+    CONF_UNIQUE_ID,
+    DATA_BUSPRO_CONFIG,
+    DEVICE_TYPE_PANEL,
+)
 from .dimmer import dimmer_settings_definitions
-from .helpers.entity import parse_device_address
+from .helpers.entity import (
+    device_info_for_address,
+    managed_channel_state,
+    parse_device_address,
+)
+from .managed import managed_device_info, runtime_managed_devices
 from .panel import granite_settings_definitions, panel_settings_definitions
 from .helpers.sensor_settings import sensor_settings_definitions
 from .pybuspro.devices.dimmer import (
@@ -112,7 +128,48 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_panel_settings_entities(module, hass, config_entry))
     entities.extend(_granite_settings_entities(module, hass, config_entry))
     entities.extend(_dimmer_settings_entities(module, hass, config_entry))
+    entities.extend(_panel_backlight_level_entities(module, hass, config_entry))
     async_add_entities(entities)
+
+
+def _panel_backlight_level_entities(module, hass, config_entry):
+    """Wall panels' own LCD backlight brightness (0-100) - same
+    ReadPanelAC/ControlPanelAC opcode and bus address as the room's AC
+    (see pybuspro/devices/panel_control.py), never the AC itself."""
+    from .pybuspro.devices import PanelControl
+
+    entity_registry = er.async_get(hass)
+    entities = []
+    for device_config in runtime_managed_devices(hass, config_entry):
+        if device_config.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_PANEL:
+            continue
+        address = tuple(int(part) for part in device_config["address"].split("."))
+        info = managed_device_info(device_config)
+        for channel in device_config[CONF_CHANNELS]:
+            if channel[CONF_CHANNEL_NUMBER] != "backlight_level":
+                continue
+            channel_enabled, create = managed_channel_state(
+                entity_registry, "backlight_level", channel
+            )
+            if not create:
+                continue
+            device = PanelControl(
+                module.hdl, address, channel[CONF_NAME], field="backlight_level"
+            )
+            if not channel_enabled:
+                device.close()
+            entities.append(
+                BusproPanelBacklightLevel(
+                    hass,
+                    device,
+                    channel[CONF_OBJECT_ID],
+                    channel[CONF_UNIQUE_ID],
+                    device_info=info,
+                    module=module,
+                    channel_enabled=channel_enabled,
+                )
+            )
+    return entities
 
 
 def _panel_settings_entities(module, hass, config_entry):
@@ -365,3 +422,50 @@ class BusproDimmerSettingNumber(BusproSensorSettingNumber):
     """One per-channel configuration value stored in a dimmer."""
 
     _device_label = "Dimmer"
+
+
+# noinspection PyAbstractClass
+class BusproPanelBacklightLevel(BusproDeviceEntity, NumberEntity):
+    """A wall panel's own LCD backlight brightness (0-100)."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = PERCENTAGE
+
+    def __init__(
+        self,
+        hass,
+        device,
+        object_id,
+        unique_id=None,
+        device_info=None,
+        module=None,
+        channel_enabled=True,
+    ):
+        self._hass = hass
+        self._device = device
+        self._module = module
+        self._configured_unique_id = unique_id
+        self._channel_enabled = channel_enabled
+        self._attr_entity_registry_enabled_default = channel_enabled
+        self._attr_device_info = device_info or device_info_for_address(
+            hass, device.device_address
+        )
+        self._polling_interval = self._reconcile_interval(module)
+        self.entity_id = generate_entity_id("number.{}", object_id, None, hass)
+
+    async def async_update(self, *args):
+        await self._device.read_value()
+
+    @property
+    def native_value(self):
+        return self._device.value
+
+    async def async_set_native_value(self, value):
+        if not self._channel_enabled:
+            raise HomeAssistantError("Buspro channel is not configured")
+        await self._device.control_value(int(round(value)))
+        self.async_write_ha_state()

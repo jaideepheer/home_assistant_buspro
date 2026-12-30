@@ -1,10 +1,18 @@
-"""A wall panel's own UI-element controls (lock, ...) - the same
-ReadPanelAC/ControlPanelAC (0xE3DA/0xE3D8) opcode and bus address as its
-room's AC appliance (``Climate``), but a different physical concern: the
-panel is the box on the wall, the AC is what it can control. Kept as its
-own device class so the two are never conflated into one HA device - see
-``PanelControlCommand`` in helpers/enums.py for the full field list this
-opcode carries, most of it not yet implemented here.
+"""A wall panel's own UI-element controls (lock, backlight, ...) - the
+same ReadPanelAC/ControlPanelAC (0xE3DA/0xE3D8) opcode and bus address as
+its room's AC appliance (``Climate``), but a different physical concern:
+the panel is the box on the wall, the AC is what it can control. Kept as
+its own device class so the two are never conflated into one HA device -
+see ``PanelControlCommand`` in helpers/enums.py for the full field list
+this opcode carries, most of it not yet implemented here.
+
+One instance tracks exactly one field (``lock``, ``backlight_on`` or
+``backlight_level``), set at construction - matching how every managed
+entity gets its own fresh instance (see ``lock.py``/``switch.py``/
+``number.py``). This keeps each field's ``device_identifier`` (and so its
+own bus-wide freshness stamp) independent: a poll of one field must never
+let the reconcile-skip logic believe a sibling field, which shares the
+same bus address but was never actually read, is fresh too.
 """
 
 import asyncio
@@ -13,20 +21,32 @@ from .control import _ReadPanelAC, _ControlPanelAC
 from .device import Device, read_until_answered, startup_read_delay
 from ..helpers.enums import OperateCode, PanelControlCommand
 
+#: Each supported field's command byte on the shared ReadPanelAC/
+#: ControlPanelAC opcode, and whether its value is a bool or a raw int.
+_FIELDS = {
+    "lock": (PanelControlCommand.LOCK, bool),
+    "backlight_on": (PanelControlCommand.LCD_BACKLIGHT_STATUS, bool),
+    "backlight_level": (PanelControlCommand.BACKLIGHT, int),
+}
+
 
 class PanelControl(Device):
-    """A panel's own lock state, read/written over its AC opcode."""
+    """One of a panel's own UI-element fields, read/written over its AC opcode."""
 
-    def __init__(self, buspro, device_address, name=""):
+    def __init__(self, buspro, device_address, name="", field="lock"):
         super().__init__(buspro, device_address, name)
         self._buspro = buspro
         self._device_address = device_address
+        if field not in _FIELDS:
+            raise ValueError(f"Unknown PanelControl field: {field!r}")
+        self._field = field
+        self._command, self._value_type = _FIELDS[field]
 
-        self._locked = None
+        self._value = None
 
         self._closed = False
         self.register_telegram_received_cb(self._telegram_received_cb)
-        self._call_read_current_lock(run_from_init=True)
+        self._call_read_current_value(run_from_init=True)
 
     def close(self):
         """Detach from the bus and cancel pending tasks (called on removal)."""
@@ -47,52 +67,56 @@ class PanelControl(Device):
             return
         if len(telegram.payload) < 2:
             return
-        command = telegram.payload[0]
-        value = telegram.payload[1]
-        if command == PanelControlCommand.LOCK.value:
-            self._locked = bool(value)
-            self._status_received = True
-            self._on_confirmed_update()
+        if telegram.payload[0] != self._command.value:
+            return
+        raw = telegram.payload[1]
+        self._value = bool(raw) if self._value_type is bool else raw
+        self._status_received = True
+        self._on_confirmed_update()
 
-    async def read_lock(self) -> None:
+    async def read_value(self) -> None:
         req = _ReadPanelAC(self._buspro)
         req.subnet_id, req.device_id = self._device_address
-        req.command = PanelControlCommand.LOCK.value
+        req.command = self._command.value
         await req.send()
 
-    async def control_lock(self, locked: bool) -> None:
+    async def control_value(self, value) -> None:
         req = _ControlPanelAC(self._buspro)
         req.subnet_id, req.device_id = self._device_address
-        req.command = PanelControlCommand.LOCK.value
-        req.mode = 1 if locked else 0
-        await self._send_confirmed("panel lock", req.send, self._lock_confirmation())
+        req.command = self._command.value
+        req.mode = int(value)
+        await self._send_confirmed(
+            f"panel {self._field}", req.send, self._value_confirmation()
+        )
 
-    def _lock_confirmation(self):
+    def _value_confirmation(self):
+        command = self._command.value
+
         def matches(telegram):
             payload = telegram.payload
             return (
                 telegram.operate_code == OperateCode.ControlPanelACResponse
                 and payload is not None
                 and len(payload) >= 1
-                and payload[0] == PanelControlCommand.LOCK.value
+                and payload[0] == command
             )
 
         return matches
 
-    def _call_read_current_lock(self, run_from_init=False):
-        async def read_current_lock():
+    def _call_read_current_value(self, run_from_init=False):
+        async def read_current_value():
             if not run_from_init:
-                await self.read_lock()
+                await self.read_value()
                 return
             await asyncio.sleep(startup_read_delay(self._device_address, base=5))
-            await read_until_answered(self.read_lock, lambda: self._status_received)
+            await read_until_answered(self.read_value, lambda: self._status_received)
 
-        self._spawn(read_current_lock())
+        self._spawn(read_current_value())
 
     @property
-    def locked(self) -> bool | None:
-        return self._locked
+    def value(self):
+        return self._value
 
     @property
     def device_identifier(self) -> str:
-        return f"{self._device_address}-panel"
+        return f"{self._device_address}-panel-{self._field}"

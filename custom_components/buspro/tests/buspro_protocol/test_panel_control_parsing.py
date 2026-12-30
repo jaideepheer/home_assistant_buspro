@@ -1,5 +1,5 @@
-"""Tests for PanelControl telegram parsing (panel lock, not AC - see
-pybuspro/devices/panel_control.py)."""
+"""Tests for PanelControl telegram parsing (panel lock/backlight, not AC
+- see pybuspro/devices/panel_control.py)."""
 
 import unittest
 from unittest.mock import MagicMock, patch
@@ -36,19 +36,20 @@ def _telegram(operate_code, payload, target_address=None, source_address=None):
     return t
 
 
-def _make_panel_control():
+def _make_panel_control(field="lock"):
     buspro = MagicMock()
     buspro.client_address = CLIENT_ADDRESS
     with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
-        device = PanelControl(buspro, DEVICE_ADDRESS)
+        device = PanelControl(buspro, DEVICE_ADDRESS, field=field)
     device._call_device_updated = MagicMock()
     return device
 
 
 class TestPanelControlReadPanelACResponse(unittest.TestCase):
-    """Opcode 0xE3DB — shared with Climate's AC status, but command byte 2
-    (PanelControlCommand.LOCK) is the panel's own lock state, never an AC
-    field (PanelACCommand never uses 2)."""
+    """Opcode 0xE3DB — shared with Climate's AC status, but command bytes
+    2/11/13 (PanelControlCommand.LOCK/LCD_BACKLIGHT_STATUS/BACKLIGHT) are
+    the panel's own fields, never AC fields (PanelACCommand never uses
+    those values)."""
 
     def setUp(self):
         self._patcher = patch("asyncio.ensure_future", side_effect=_no_op_ensure_future)
@@ -57,51 +58,95 @@ class TestPanelControlReadPanelACResponse(unittest.TestCase):
     def tearDown(self):
         self._patcher.stop()
 
-    def test_lock_command_sets_locked_true(self):
-        device = _make_panel_control()
+    def test_lock_command_sets_value_true(self):
+        device = _make_panel_control("lock")
         device._telegram_received_cb(
             _telegram(OperateCode.ReadPanelACResponse, [PanelControlCommand.LOCK.value, 1])
         )
-        self.assertTrue(device.locked)
+        self.assertTrue(device.value)
         self.assertTrue(device._status_received)
         device._call_device_updated.assert_called_once()
 
-    def test_lock_command_sets_locked_false(self):
-        device = _make_panel_control()
+    def test_lock_command_sets_value_false(self):
+        device = _make_panel_control("lock")
         device._telegram_received_cb(
             _telegram(OperateCode.ReadPanelACResponse, [PanelControlCommand.LOCK.value, 0])
         )
-        self.assertFalse(device.locked)
+        self.assertFalse(device.value)
 
-    def test_control_response_also_updates_lock(self):
-        device = _make_panel_control()
+    def test_control_response_also_updates_value(self):
+        device = _make_panel_control("lock")
         device._telegram_received_cb(
             _telegram(OperateCode.ControlPanelACResponse, [PanelControlCommand.LOCK.value, 1])
         )
-        self.assertTrue(device.locked)
+        self.assertTrue(device.value)
 
     def test_unrelated_command_is_ignored(self):
         """A real AC status/mode/temperature reply (command 3/4/6) must not
         be mistaken for the lock field - this is the exact class of bug
         that locked two real panels (see CHANGELOG)."""
-        device = _make_panel_control()
+        device = _make_panel_control("lock")
         device._telegram_received_cb(_telegram(OperateCode.ReadPanelACResponse, [3, 1]))
-        self.assertIsNone(device.locked)
+        self.assertIsNone(device.value)
         device._call_device_updated.assert_not_called()
 
     def test_short_payload_ignored(self):
-        device = _make_panel_control()
+        device = _make_panel_control("lock")
         device._telegram_received_cb(
             _telegram(OperateCode.ReadPanelACResponse, [PanelControlCommand.LOCK.value])
         )
-        self.assertIsNone(device.locked)
+        self.assertIsNone(device.value)
 
     def test_other_opcode_ignored(self):
-        device = _make_panel_control()
+        device = _make_panel_control("lock")
         device._telegram_received_cb(
             _telegram(OperateCode.BroadcastTemperatureResponse, [PanelControlCommand.LOCK.value, 1])
         )
-        self.assertIsNone(device.locked)
+        self.assertIsNone(device.value)
+
+    def test_backlight_on_command_sets_bool_value(self):
+        device = _make_panel_control("backlight_on")
+        device._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadPanelACResponse,
+                [PanelControlCommand.LCD_BACKLIGHT_STATUS.value, 1],
+            )
+        )
+        self.assertTrue(device.value)
+
+    def test_backlight_on_ignores_lock_command(self):
+        """A backlight_on instance must not be marked fresh/updated by a
+        lock reply at the same address - the exact freshness conflation
+        the per-field device_identifier exists to prevent."""
+        device = _make_panel_control("backlight_on")
+        device._telegram_received_cb(
+            _telegram(OperateCode.ReadPanelACResponse, [PanelControlCommand.LOCK.value, 1])
+        )
+        self.assertIsNone(device.value)
+        device._call_device_updated.assert_not_called()
+
+    def test_backlight_level_command_sets_int_value(self):
+        device = _make_panel_control("backlight_level")
+        device._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadPanelACResponse,
+                [PanelControlCommand.BACKLIGHT.value, 42],
+            )
+        )
+        self.assertEqual(device.value, 42)
+
+    def test_device_identifier_is_distinct_per_field(self):
+        lock = _make_panel_control("lock")
+        backlight_on = _make_panel_control("backlight_on")
+        backlight_level = _make_panel_control("backlight_level")
+        identifiers = {lock.device_identifier, backlight_on.device_identifier, backlight_level.device_identifier}
+        self.assertEqual(len(identifiers), 3)
+
+    def test_unknown_field_raises(self):
+        buspro = MagicMock()
+        buspro.client_address = CLIENT_ADDRESS
+        with self.assertRaises(ValueError):
+            PanelControl(buspro, DEVICE_ADDRESS, field="not_a_real_field")
 
 
 class _FakeBus:
@@ -128,8 +173,8 @@ class TestPanelControlCommands(unittest.IsolatedAsyncioTestCase):
     async def test_read_lock_sends_the_right_request(self):
         buspro = _FakeBus()
         with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
-            device = PanelControl(buspro, DEVICE_ADDRESS)
-        await device.read_lock()
+            device = PanelControl(buspro, DEVICE_ADDRESS, field="lock")
+        await device.read_value()
         sent = buspro.sent[-1]
         self.assertEqual(sent.operate_code, OperateCode.ReadPanelAC)
         self.assertEqual(sent.payload, [PanelControlCommand.LOCK.value])
@@ -137,17 +182,30 @@ class TestPanelControlCommands(unittest.IsolatedAsyncioTestCase):
     async def test_control_lock_sends_the_right_request(self):
         buspro = _FakeBus()
         with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
-            device = PanelControl(buspro, DEVICE_ADDRESS)
-        # No confirmation configured -> control_lock sends once and returns,
+            device = PanelControl(buspro, DEVICE_ADDRESS, field="lock")
+        # No confirmation configured -> control_value sends once and returns,
         # same default as Climate's control_ac_* methods.
-        await device.control_lock(True)
+        await device.control_value(True)
         sent = buspro.sent[-1]
         self.assertEqual(sent.operate_code, OperateCode.ControlPanelAC)
         self.assertEqual(sent.payload, [PanelControlCommand.LOCK.value, 1])
 
-        await device.control_lock(False)
+        await device.control_value(False)
         sent = buspro.sent[-1]
         self.assertEqual(sent.payload, [PanelControlCommand.LOCK.value, 0])
+
+    async def test_control_backlight_level_sends_the_right_request(self):
+        buspro = _FakeBus()
+        with patch("asyncio.ensure_future", side_effect=_no_op_ensure_future):
+            device = PanelControl(buspro, DEVICE_ADDRESS, field="backlight_level")
+        await device.read_value()
+        sent = buspro.sent[-1]
+        self.assertEqual(sent.payload, [PanelControlCommand.BACKLIGHT.value])
+
+        await device.control_value(75)
+        sent = buspro.sent[-1]
+        self.assertEqual(sent.operate_code, OperateCode.ControlPanelAC)
+        self.assertEqual(sent.payload, [PanelControlCommand.BACKLIGHT.value, 75])
 
 
 if __name__ == "__main__":

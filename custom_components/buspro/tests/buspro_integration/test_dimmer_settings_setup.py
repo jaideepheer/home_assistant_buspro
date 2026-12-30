@@ -46,11 +46,14 @@ def _stubs():
     select.SelectEntity = _Entity
     exceptions = types.ModuleType("homeassistant.exceptions")
     exceptions.HomeAssistantError = _HomeAssistantError
+    entity = types.ModuleType("homeassistant.helpers.entity")
+    entity.generate_entity_id = lambda fmt, object_id, *a, **k: fmt.format(object_id)
     return {
         "homeassistant.components": components,
         "homeassistant.components.number": number,
         "homeassistant.components.select": select,
         "homeassistant.exceptions": exceptions,
+        "homeassistant.helpers.entity": entity,
     }
 
 

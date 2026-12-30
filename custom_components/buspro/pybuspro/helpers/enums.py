@@ -111,13 +111,16 @@ class PanelControlCommand(Enum):
 
     Values confirmed against the same official "Panel control" opcode
     documentation as ``PanelACCommand``. LOCK is "Lock key of panel"
-    (status 0 off / 1 on) - the only one implemented so far (see
-    ``PanelControl``). The rest are documented but not yet implemented.
+    (status 0 off / 1 on). LCD_BACKLIGHT_STATUS (0 off / 1 on) and
+    BACKLIGHT (brightness 0-100) are both confirmed live on this
+    installation's panels too: same 2-byte [command, value] echo shape as
+    LOCK, including a real write/read-back round trip. The rest are
+    documented but not yet implemented.
     """
     IR_FUNCTION = 1  # not yet implemented
     LOCK = 2
-    LCD_BACKLIGHT_STATUS = 11  # not yet implemented
-    BACKLIGHT = 13  # not yet implemented
+    LCD_BACKLIGHT_STATUS = 11
+    BACKLIGHT = 13
     STATUS_LIGHT = 14  # not yet implemented
     SHIELD_BUTTON = 15  # not yet implemented
     SHIELD_PAGE = 16  # not yet implemented

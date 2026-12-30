@@ -33,16 +33,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Wall panel lock, as a real `lock` entity.** A panel's own screen/button
-  lock (`DEVICE_TYPE_PANEL`, model `"HDL Buspro Panel"`, channel `lock`) is
-  now its own HA device - deliberately separate from the AC it may also
+- **Wall panel lock and backlight, as real HA entities.** A panel's own
+  screen/button lock (`lock` channel) and LCD backlight on/off (switch,
+  `backlight_on` channel) and brightness (number, 0-100, `backlight_level`
+  channel) are each their own entity on `DEVICE_TYPE_PANEL`/`"HDL Buspro
+  Panel"` - deliberately separate from the AC the same panel may also
   control at the same bus address: the panel is a UI element, the AC is a
-  different appliance (see `pybuspro/devices/panel_control.py`). Confirmed
-  against the same official opcode documentation as the `MODE`/`LOCK` fix
-  below. Does not yet cover the panel's other documented UI fields
-  (backlight, double-click, ...) - their byte layout hasn't been verified
-  against this hardware family the same way, on purpose, after the
-  incident below.
+  different appliance (see `pybuspro/devices/panel_control.py`). All three
+  confirmed against the same official "Panel control" opcode documentation
+  as the `MODE`/`LOCK` fix below; backlight additionally confirmed live on
+  this installation's panels, including a real write/read-back round trip.
+  Each field gets its own bus-freshness identity
+  (`PanelControl.device_identifier`) so polling one never marks a sibling
+  field on the same panel falsely fresh. Still does not cover double-click
+  (a different, older opcode family whose response came back shorter than
+  expected on this hardware - the exact anomaly class that caused the
+  incident below) or the panel's other documented-but-unverified UI
+  fields.
 - **Shared bus-wide freshness tracking.** Every device now stamps a
   gateway-shared registry (`pybuspro/bus_state.py`) whenever it decodes a
   genuinely confirmed value - a real status read or broadcast, never an

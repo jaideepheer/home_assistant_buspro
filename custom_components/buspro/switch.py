@@ -15,6 +15,7 @@ from homeassistant.helpers.entity import generate_entity_id
 from .entity import BusproDeviceEntity
 from .helpers.entity import (
     device_info_for_address,
+    managed_channel_state,
     parse_device_address,
     sync_registry_enabled_state,
 )
@@ -29,10 +30,13 @@ from .pybuspro.devices.panel import (
     WAKE_UP,
 )
 from .const import (
+    CONF_CHANNELS,
+    CONF_DEVICE_TYPE,
     CONF_OBJECT_ID,
     CONF_UNIQUE_ID,
     CONF_CHANNEL_NUMBER,
     DATA_BUSPRO_CONFIG,
+    DEVICE_TYPE_PANEL,
     DEVICE_TYPE_RELAY,
     DEVICE_TYPE_UNIVERSAL_SWITCH,
 )
@@ -134,6 +138,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_sensor_settings_switches(module, hass, config_entry))
     entities.extend(_panel_settings_switches(module, hass, config_entry))
     entities.extend(_granite_settings_switches(module, hass, config_entry))
+    entities.extend(_panel_backlight_switches(module, hass, config_entry))
     async_add_entities(entities)
 
 
@@ -198,6 +203,46 @@ def _panel_settings_switches(module, hass, config_entry):
             entities.append(
                 BusproPanelSettingSwitch(
                     settings, address, field, name, device_info, module
+                )
+            )
+    return entities
+
+
+def _panel_backlight_switches(module, hass, config_entry):
+    """Wall panels' own LCD backlight on/off - same ReadPanelAC/
+    ControlPanelAC opcode and bus address as the room's AC (see
+    pybuspro/devices/panel_control.py), never the AC itself."""
+    from .pybuspro.devices import PanelControl
+
+    entity_registry = er.async_get(hass)
+    entities = []
+    for device_config in runtime_managed_devices(hass, config_entry):
+        if device_config.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_PANEL:
+            continue
+        address = tuple(int(part) for part in device_config["address"].split("."))
+        info = managed_device_info(device_config)
+        for channel in device_config[CONF_CHANNELS]:
+            if channel[CONF_CHANNEL_NUMBER] != "backlight_on":
+                continue
+            channel_enabled, create = managed_channel_state(
+                entity_registry, "backlight_on", channel
+            )
+            if not create:
+                continue
+            device = PanelControl(
+                module.hdl, address, channel[CONF_NAME], field="backlight_on"
+            )
+            if not channel_enabled:
+                device.close()
+            entities.append(
+                BusproPanelBacklightSwitch(
+                    hass,
+                    device,
+                    channel[CONF_OBJECT_ID],
+                    channel[CONF_UNIQUE_ID],
+                    device_info=info,
+                    module=module,
+                    channel_enabled=channel_enabled,
                 )
             )
     return entities
@@ -298,6 +343,52 @@ class BusproPanelSettingSwitch(BusproSensorSettingSwitch):
     """One on/off option stored in a smart panel."""
 
     _device_label = "Panel"
+
+
+# noinspection PyAbstractClass
+class BusproPanelBacklightSwitch(BusproDeviceEntity, SwitchEntity):
+    """A wall panel's own LCD backlight on/off."""
+
+    def __init__(
+        self,
+        hass,
+        device,
+        object_id,
+        unique_id=None,
+        device_info=None,
+        module=None,
+        channel_enabled=True,
+    ):
+        self._hass = hass
+        self._device = device
+        self._module = module
+        self._configured_unique_id = unique_id
+        self._channel_enabled = channel_enabled
+        self._attr_entity_registry_enabled_default = channel_enabled
+        self._attr_device_info = device_info or device_info_for_address(
+            hass, device.device_address
+        )
+        self._polling_interval = self._reconcile_interval(module)
+        self.entity_id = generate_entity_id("switch.{}", object_id, None, hass)
+
+    async def async_update(self, *args):
+        await self._device.read_value()
+
+    @property
+    def is_on(self):
+        return self._device.value
+
+    async def async_turn_on(self, **kwargs):
+        if not self._channel_enabled:
+            raise HomeAssistantError("Buspro channel is not configured")
+        await self._device.control_value(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs):
+        if not self._channel_enabled:
+            raise HomeAssistantError("Buspro channel is not configured")
+        await self._device.control_value(False)
+        self.async_write_ha_state()
 
 
 # noinspection PyAbstractClass
