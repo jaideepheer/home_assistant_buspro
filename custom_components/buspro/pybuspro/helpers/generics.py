@@ -26,6 +26,14 @@ _FLOAT32_BYTE_LEN = struct.calcsize(_FLOAT32_STRUCT_FORMAT)
 # sign-magnitude temperature byte] - the minimum payload that can carry it.
 _BROADCAST_TEMPERATURE_SHORT_FORM_MIN_LEN = 2
 
+# The 8in1/12in1/sensors-in-one wire protocol encodes temperature as
+# raw = actual_celsius + 20 (so 0 can represent -20C), the same fixed
+# protocol constant on every opcode that carries this frame layout -
+# not a per-installation calibration value (HDL operation-codes spec,
+# "8in1"/"12in1"/"Sensors in One" sections: "Temperature (0-80 : -20
+# C-60 C)"), see feedback-no-hardcoded-calibration.
+_RAW_TEMPERATURE_ZERO_OFFSET = 20
+
 
 class Generics:
 
@@ -74,6 +82,14 @@ class Generics:
         ``(high << 8) | low`` across several decode sites; call this
         instead of re-deriving it."""
         return (high << 8) | low
+
+    @staticmethod
+    def decode_8in1_temperature(raw: int) -> int:
+        """Shared decode for every 8in1/12in1/sensors-in-one frame's
+        temperature byte - one place for the ``- 20`` offset instead of
+        repeating it (or a bare magic ``20``) at each opcode's handler, in
+        either the live device status path or the diagnostics decoder."""
+        return raw - _RAW_TEMPERATURE_ZERO_OFFSET
 
     @staticmethod
     def decode_broadcast_temperature(payload):

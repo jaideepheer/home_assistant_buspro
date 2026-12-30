@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List
 from .base import DeviceTypeDecoder
+from ...helpers.generics import Generics
 
 
 class SensorDecoder(DeviceTypeDecoder):
@@ -28,11 +29,13 @@ class SensorDecoder(DeviceTypeDecoder):
         if code_name == "ReadSensorStatusResponse":
             if len(payload) < 8:
                 return {}
-            brightness = (payload[2] << 8) | payload[3] if len(payload) > 3 else 0
+            brightness = Generics.decode_big_endian_u16(payload[2], payload[3])
             return {
                 "action": "sensor_status_response",
                 "success": bool(payload[0]),
-                "temperature": payload[1],
+                # Same opcode/offset as Sensor._handle_telegram - see
+                # Generics.decode_8in1_temperature for the shared "-20" offset.
+                "temperature": Generics.decode_8in1_temperature(payload[1]),
                 "brightness_lux": brightness,
                 "motion_detected": bool(payload[4]),
                 "sonic_level": payload[5],
@@ -43,11 +46,11 @@ class SensorDecoder(DeviceTypeDecoder):
         elif code_name == "ReadSensorsInOneStatusResponse":
             if len(payload) < 10:
                 return {}
-            brightness = (payload[2] << 8) | payload[3]
+            brightness = Generics.decode_big_endian_u16(payload[2], payload[3])
             humidity = payload[4]
             return {
                 "action": "sensors_in_one_response",
-                "temperature": payload[1] - 20,
+                "temperature": Generics.decode_8in1_temperature(payload[1]),
                 "brightness_lux": brightness,
                 "humidity": None if humidity == 0xFF else humidity,
                 "motion_detected": bool(payload[7]),
@@ -58,10 +61,14 @@ class SensorDecoder(DeviceTypeDecoder):
         elif code_name in ("BroadcastSensorStatusResponse", "BroadcastSensorStatusAutoResponse"):
             if len(payload) < 7:
                 return {}
-            brightness = (payload[1] << 8) | payload[2]
+            brightness = Generics.decode_big_endian_u16(payload[1], payload[2])
             return {
                 "action": "broadcast_sensor_status",
-                "temperature": payload[0],
+                # Same frame family as ReadSensorStatusResponse above, minus
+                # its leading success/fail byte - same "-20" offset applies
+                # (see Sensor._handle_telegram's own BroadcastSensorStatus*
+                # branches for the live-confirmed bug this was fixed from).
+                "temperature": Generics.decode_8in1_temperature(payload[0]),
                 "brightness_lux": brightness,
                 "motion_detected": bool(payload[3]),
                 "sonic_level": payload[4],
@@ -94,14 +101,13 @@ class SensorDecoder(DeviceTypeDecoder):
             }
 
         elif code_name == "BroadcastLuminanceResponse":
-            # Only sub_type 1 (payload[1]) carries lux; see Sensor._handle_telegram.
-            if len(payload) < 4:
-                return {}
-            sub_type = payload[1]
-            return {
-                "action": "broadcast_luminance",
-                "sub_type": sub_type,
-                "brightness_lux": (payload[2] << 8) | payload[3] if sub_type == 1 else None,
-            }
+            # 0xE441 is "ReadAnalogValueACK" per the Setup Tool's own naming,
+            # not anything illuminance-specific - confirmed live, repeatedly,
+            # across many devices (see Sensor._handle_telegram's own
+            # BroadcastLuminanceResponse branch) that this opcode never
+            # carries lux: it duplicates that same device's own
+            # BroadcastTemperatureResponse value instead. There is no real
+            # illuminance field to report here.
+            return {"action": "broadcast_analog_value"}
 
         return {}

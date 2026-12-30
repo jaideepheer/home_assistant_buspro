@@ -35,6 +35,40 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
 
 The other blocks round-trip unchanged, so a write
 echoes the block that was read with only the edited byte changed.
+
+Audit notes (code-audit cross-check against the decompiled HDL Buspro Setup
+Tool 2 source; left unfixed - UNRESOLVED, do not guess):
+
+- ``enable``: the Setup Tool's own ``MiniSensor.cs`` has TWO different byte
+  layouts for this block depending on device-type category. The layout
+  above (byte0 temp, byte1 illum, byte5 PIR, byte6/7 dry contacts, byte8/9
+  UV switches, byte10 logic) matches its non-humidity ("PIR"/"Ultrasonic")
+  category exactly (``Sensor_7in1.cs``/``frm7in1.cs``, 1:1 byte=index). Its
+  humidity-capable category inserts an extra "humidity sensor enable" byte
+  at offset 2, shifting every byte from 5 onward by one (byte6 PIR, byte7/8
+  dry contacts, byte9/10 UV switches, byte11 always 0 - no logic_condition
+  support there). Both HDL-MSP02.4C and HDL-MSP07M.4C are deployed on this
+  bus (see module docstring above); which Setup Tool category either one
+  maps to could not be confirmed from the decompiled source (no literal
+  "MSP02"/"MSP07" string exists in it) or the official PDF (this opcode
+  isn't documented there at all). A live read of the enable block from an
+  actual MSP07M.4C-class device, correlated with toggling a known switch
+  (e.g. "dry contact 1 enable") in the HA UI and watching which physical
+  capability changes, would settle this.
+- ``pir``: byte2 is a real, unmodeled "humidity compensation" field on the
+  humidity-capable category above (same sign-magnitude encoding as byte0/1).
+  Byte13 ("flag is model specific" above) is actually forced to the same
+  value as byte12 (not independently chosen) on that category's writes,
+  while the non-humidity category round-trips byte13 from the last read
+  instead of using a fixed flag at all - neither matches this module's
+  single ``_write_flag``/``FLAG_INDEX`` model exactly. Same
+  category-identification gap as ``enable`` above.
+- ``constant_lighting``: KP/KI are a 2-byte big-endian register
+  (byte3-4/byte5-6) in the decompiled source, not a 1-byte percent with
+  unused neighbors - but the Setup Tool's own UI only ever sends values
+  1-100, so the high byte is always 0 in every real case, making this
+  module's 1-byte model produce byte-identical wire output for the whole
+  practical range. No behavioral bug; noted for documentation accuracy only.
 """
 
 import asyncio

@@ -39,6 +39,28 @@ class GenericsTests(unittest.TestCase):
         # high bit set, low 7 bits = 5 -> -5
         self.assertEqual(self.g.decode_sign_magnitude_byte(0x80 | 5), -5)
 
+    def test_decode_8in1_temperature(self):
+        # raw = actual_celsius + 20 (HDL "8in1"/"12in1"/"Sensors in One" spec)
+        self.assertEqual(self.g.decode_8in1_temperature(49), 29)
+        self.assertEqual(self.g.decode_8in1_temperature(20), 0)
+        self.assertEqual(self.g.decode_8in1_temperature(15), -5)
+
+    def test_decode_broadcast_temperature_short_form(self):
+        self.assertEqual(self.g.decode_broadcast_temperature([0, 22]), 22)
+        # sign bit set, magnitude 5 -> -5
+        self.assertEqual(self.g.decode_broadcast_temperature([0, 0x85]), -5)
+
+    def test_decode_broadcast_temperature_long_form(self):
+        # 23.0 as little-endian float32 is [0, 0, 184, 65]; payload[1]
+        # (23) is a redundant rounded duplicate the real decoder ignores.
+        self.assertEqual(
+            self.g.decode_broadcast_temperature([1, 23, 0, 0, 184, 65]), 23.0
+        )
+
+    def test_decode_broadcast_temperature_too_short(self):
+        self.assertIsNone(self.g.decode_broadcast_temperature([0]))
+        self.assertIsNone(self.g.decode_broadcast_temperature([]))
+
 
 if __name__ == "__main__":
     unittest.main()

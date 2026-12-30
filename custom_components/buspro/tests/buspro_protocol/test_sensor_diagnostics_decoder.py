@@ -14,31 +14,18 @@ class SensorDecoderTests(unittest.TestCase):
     def setUp(self):
         self.decoder = SensorDecoder()
 
-    def test_broadcast_luminance_sub_type_1_decodes_lux(self):
-        # payload = [?, sub_type, HIGH, LOW, ?, ?]; same shape Sensor
-        # ._handle_telegram already decodes for the lux broadcast.
-        payload = [0, 1, 0, 51, 0, 0]
+    def test_broadcast_luminance_never_reports_lux(self):
+        # 0xE441 is confirmed (see Sensor._handle_telegram) to duplicate
+        # BroadcastTemperatureResponse data, never real lux - the decoder
+        # must not fabricate a brightness_lux field for it.
         self.assertTrue(
-            self.decoder.can_decode(OperateCode.BroadcastLuminanceResponse, payload)
+            self.decoder.can_decode(OperateCode.BroadcastLuminanceResponse, [0, 1, 0, 51, 0, 0])
         )
         decoded = self.decoder.decode_payload(
-            OperateCode.BroadcastLuminanceResponse, payload
+            OperateCode.BroadcastLuminanceResponse, [0, 1, 0, 51, 0, 0]
         )
-        self.assertEqual(decoded["brightness_lux"], 51)
-        self.assertEqual(decoded["sub_type"], 1)
-
-    def test_broadcast_luminance_other_sub_type_has_no_lux(self):
-        payload = [0, 2, 0, 51, 0, 0]
-        decoded = self.decoder.decode_payload(
-            OperateCode.BroadcastLuminanceResponse, payload
-        )
-        self.assertIsNone(decoded["brightness_lux"])
-
-    def test_broadcast_luminance_short_payload_decodes_to_empty(self):
-        decoded = self.decoder.decode_payload(
-            OperateCode.BroadcastLuminanceResponse, [0, 1]
-        )
-        self.assertEqual(decoded, {})
+        self.assertEqual(decoded, {"action": "broadcast_analog_value"})
+        self.assertNotIn("brightness_lux", decoded)
 
     def test_universal_switch_control_response_decodes(self):
         self.assertTrue(
@@ -74,6 +61,26 @@ class SensorDecoderTests(unittest.TestCase):
         )
         self.assertEqual(decoded["temperature"], 21)
         self.assertEqual(decoded["humidity"], 46)
+
+    def test_read_sensor_status_response_applies_temperature_offset(self):
+        # Regression: this decoder used to report the raw byte (e.g. 33)
+        # instead of the actual -20C-60C value (13), unlike the real
+        # Sensor._handle_telegram path - diverging decode logic for the
+        # same opcode. [success, temp, lux_hi, lux_lo, pir, sonic, dry1, dry2]
+        payload = [0xF8, 33, 0x00, 0x10, 0, 0, 1, 0]
+        decoded = self.decoder.decode_payload(
+            OperateCode.ReadSensorStatusResponse, payload
+        )
+        self.assertEqual(decoded["temperature"], 13)
+
+    def test_broadcast_sensor_status_response_applies_temperature_offset(self):
+        # Same fix as ReadSensorStatusResponse above, for the no-success-byte
+        # broadcast frame layout. [temp, lux_hi, lux_lo, pir, sonic, dry1, dry2]
+        payload = [33, 0x00, 0x10, 0, 0, 1, 0]
+        decoded = self.decoder.decode_payload(
+            OperateCode.BroadcastSensorStatusResponse, payload
+        )
+        self.assertEqual(decoded["temperature"], 13)
 
     def test_broadcast_temperature_response_not_claimed(self):
         # Owned by ClimateDecoder (registered before SensorDecoder in
