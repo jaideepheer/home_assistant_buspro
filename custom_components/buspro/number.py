@@ -79,8 +79,10 @@ from .pybuspro.devices.sensor import (
     CONSTANT_LIGHTING_LUX,
     CONSTANT_LIGHTING_MIN_BRIGHTNESS,
     ILLUMINANCE_COMPENSATION,
+    ILLUMINANCE_COMPENSATION_12IN1,
     PIR_SENSITIVITY,
     TEMPERATURE_COMPENSATION,
+    TEMPERATURE_COMPENSATION_12IN1,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -448,7 +450,13 @@ def _sensor_settings_entities(module, hass, config_entry):
         settings = module.get_sensor_settings(
             parse_device_address(address), write_flag=spec.get("write_flag", 0)
         )
-        fields = [(PIR_SENSITIVITY, "PIR sensitivity", (0, 100), PERCENTAGE, 1)]
+        fields = []
+        # PIR_BLOCK (0x1600) only exists on the "sensors_in_one" family;
+        # the 12in1 family (temperature_compensation_12in1 below) never
+        # reads it, so this entity would otherwise sit permanently
+        # unavailable on that model.
+        if "temperature_compensation_12in1" not in spec:
+            fields.append((PIR_SENSITIVITY, "PIR sensitivity", (0, 100), PERCENTAGE, 1))
         if spec.get("temperature_compensation"):
             fields.append(
                 (
@@ -465,6 +473,26 @@ def _sensor_settings_entities(module, hass, config_entry):
                     ILLUMINANCE_COMPENSATION,
                     "Illuminance compensation",
                     spec["illuminance_compensation"],
+                    "lx",
+                    1,
+                )
+            )
+        if spec.get("temperature_compensation_12in1"):
+            fields.append(
+                (
+                    TEMPERATURE_COMPENSATION_12IN1,
+                    "Temperature compensation",
+                    spec["temperature_compensation_12in1"],
+                    "°C",
+                    1,
+                )
+            )
+        if spec.get("illuminance_compensation_12in1"):
+            fields.append(
+                (
+                    ILLUMINANCE_COMPENSATION_12IN1,
+                    "Illuminance compensation",
+                    spec["illuminance_compensation_12in1"],
                     "lx",
                     1,
                 )

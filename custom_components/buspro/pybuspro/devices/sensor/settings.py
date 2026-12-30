@@ -26,6 +26,13 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     ``b6`` KI %, ``b7`` control cycle in 0.1 s, ``b8`` minimum dimming %.
     ``b3``/``b5`` were always 0 and are kept as read.
 
+``compensation_12in1`` (0x1641/0x1643, 4 bytes)
+    The 12in1 sensor family's own temperature/illuminance compensation -
+    a different opcode than ``pir``'s (used by a different hardware
+    family), same sign-magnitude encoding. See enums.py for why this
+    block has no confirmed write-ack opcode and what ``write()`` does
+    about that.
+
 The other blocks round-trip unchanged, so a write
 echoes the block that was read with only the edited byte changed.
 """
@@ -49,6 +56,7 @@ ENABLE_BLOCK = "enable"
 BROADCAST_BLOCK = "broadcast"
 INDICATOR_BLOCK = "indicator"
 CONSTANT_LIGHTING_BLOCK = "constant_lighting"
+COMPENSATION_12IN1_BLOCK = "compensation_12in1"
 
 BLOCKS = {
     PIR_BLOCK: _Block(
@@ -86,6 +94,18 @@ BLOCKS = {
         OperateCode.WriteConstantLightingResponse,
         9,
     ),
+    # write_response=None: the real ack opcode could not be confirmed
+    # without risking a collision with BroadcastSensorStatusResponse - see
+    # enums.py. write() below treats a None write_response as "assume
+    # success, let the next scheduled read confirm it" instead of waiting
+    # on an ack that may never come under this name.
+    COMPENSATION_12IN1_BLOCK: _Block(
+        OperateCode.ReadSensor12in1Compensation,
+        OperateCode.ReadSensor12in1CompensationResponse,
+        OperateCode.WriteSensor12in1Compensation,
+        None,
+        4,
+    ),
 }
 
 # Bytes 6..11 and 13 of the PIR block exactly as the Setup Tool writes them.
@@ -94,6 +114,12 @@ FLAG_INDEX = 13
 
 TEMPERATURE_COMPENSATION = "temperature_compensation"
 ILLUMINANCE_COMPENSATION = "illuminance_compensation"
+# Same capability, but for a 12in1-family device (a different block/opcode -
+# see COMPENSATION_12IN1_BLOCK); kept as distinct field names since FIELDS
+# is one flat, module-wide table and a field name can only point at one
+# block.
+TEMPERATURE_COMPENSATION_12IN1 = "temperature_compensation_12in1"
+ILLUMINANCE_COMPENSATION_12IN1 = "illuminance_compensation_12in1"
 PIR_SENSITIVITY = "pir_sensitivity"
 SENSOR_BROADCAST = "sensor_broadcast"
 TEMPERATURE_SENSOR = "temperature_sensor"
@@ -137,6 +163,8 @@ FIELDS = {
     CONSTANT_LIGHTING_KI: (CONSTANT_LIGHTING_BLOCK, 6, PERCENT),
     CONSTANT_LIGHTING_CYCLE: (CONSTANT_LIGHTING_BLOCK, 7, TENTHS),
     CONSTANT_LIGHTING_MIN_BRIGHTNESS: (CONSTANT_LIGHTING_BLOCK, 8, PERCENT),
+    TEMPERATURE_COMPENSATION_12IN1: (COMPENSATION_12IN1_BLOCK, 0, SIGNED),
+    ILLUMINANCE_COMPENSATION_12IN1: (COMPENSATION_12IN1_BLOCK, 1, SIGNED),
 }
 
 _SUCCESS = SuccessOrFailure.Success.value[0]
@@ -144,6 +172,10 @@ _READ_SPACING_SECONDS = 1
 _RETRY_SECONDS = 60
 _REFRESH_SECONDS = 30 * 60
 _WRITE_TIMEOUT_SECONDS = 5
+# Grace period before re-reading a block with no confirmed ack opcode
+# (COMPENSATION_12IN1_BLOCK - see enums.py), long enough for the device to
+# have processed the write; same order of magnitude as _READ_SPACING_SECONDS.
+_NO_ACK_REREAD_DELAY_SECONDS = 1
 
 
 def decode_sign_magnitude(value):
@@ -170,7 +202,13 @@ class SensorSettings(SettingsDevice):
         self._write_ack = {}
         self._closed = False
         self._by_read_response = {b.read_response: name for name, b in BLOCKS.items()}
-        self._by_write_response = {b.write_response: name for name, b in BLOCKS.items()}
+        # None (COMPENSATION_12IN1_BLOCK - no confirmed ack opcode, see
+        # enums.py) is excluded rather than registered as a lookup key.
+        self._by_write_response = {
+            b.write_response: name
+            for name, b in BLOCKS.items()
+            if b.write_response is not None
+        }
         self.register_telegram_received_cb(self._telegram_received_cb)
         self._refresh_task = asyncio.ensure_future(self._refresh_loop())
 
@@ -262,10 +300,19 @@ class SensorSettings(SettingsDevice):
         return data
 
     async def write(self, field, value):
-        """Write one setting; returns True once the device acknowledged it."""
+        """Write one setting; returns True once the device acknowledged it
+        (or, for a block with no confirmed ack opcode, once the write was
+        sent and a confirming re-read was scheduled - see enums.py)."""
         block, index, _kind = FIELDS[field]
         async with self._write_lock:
             payload = self.build_write_payload(field, value)
+            if BLOCKS[block].write_response is None:
+                await self._send(BLOCKS[block].write, payload)
+                await asyncio.sleep(_NO_ACK_REREAD_DELAY_SECONDS)
+                self._blocks[block][index] = payload[index]
+                self._on_optimistic_update()
+                self._spawn(self.read(block))
+                return True
             try:
                 success = await self._write_with_ack(
                     self._write_ack,

@@ -71,6 +71,15 @@ SENSOR_MODELS = {
         device_type=DEVICE_TYPE_MULTISENSOR,
         profile="12in1",
         capabilities=("temperature", "illuminance", "motion"),
+        # Compensation block (0x1641/0x1643) - a different opcode than the
+        # "sensors_in_one" family's 0x1600 (see sensor/settings.py's
+        # COMPENSATION_12IN1_BLOCK). Ranges match the Setup Tool's own
+        # Sensor_12in1 UI scroll-bar Minimum/Maximum (sbSensitivity4/3 in
+        # frm12in1.cs): temperature -10..10, illuminance -100..100.
+        sensor_settings={
+            "temperature_compensation_12in1": (-10, 10),
+            "illuminance_compensation_12in1": (-100, 100),
+        },
     ),
     "HDL-MS12M.4C": DeviceSpec(
         device_type=DEVICE_TYPE_MULTISENSOR,

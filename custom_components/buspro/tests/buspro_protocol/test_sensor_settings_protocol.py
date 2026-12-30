@@ -22,6 +22,7 @@ from pybuspro.devices.sensor import (  # noqa: E402
     CONSTANT_LIGHTING_MIN_BRIGHTNESS,
     DRY_CONTACT_1,
     ILLUMINANCE_COMPENSATION,
+    ILLUMINANCE_COMPENSATION_12IN1,
     LOGIC_CONDITION,
     PIR_LED,
     PIR_SENSOR,
@@ -33,6 +34,7 @@ from pybuspro.devices.sensor import (  # noqa: E402
     PIR_SENSITIVITY,
     SensorSettings,
     TEMPERATURE_COMPENSATION,
+    TEMPERATURE_COMPENSATION_12IN1,
     decode_sign_magnitude,
     encode_sign_magnitude,
 )
@@ -374,6 +376,70 @@ class ConstantLightingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.bus.network_interface.telegrams[0].operate_code,
             OperateCode.WriteConstantLighting,
+        )
+
+
+class Compensation12in1Test(unittest.IsolatedAsyncioTestCase):
+    """12in1 family's own compensation block (0x1641/0x1643) - a different
+    opcode/encoding home than the sensors-in-one PIR_BLOCK above, used by
+    HDL-MS08M.4C. No confirmed write-ack opcode (see enums.py); write()
+    sends, waits a short grace period, then optimistically updates and
+    re-reads instead of waiting on an ack."""
+
+    MS08M = (2, 13)
+    READ = [0xF8, 0, 0, 0, 0]  # [success, temp, illuminance, b2, b3]
+
+    async def asyncSetUp(self):
+        self.bus = _Bus()
+        import pybuspro.devices.sensor.settings as settings_module
+
+        self._settings_module = settings_module
+        self._original_delay = settings_module._NO_ACK_REREAD_DELAY_SECONDS
+        settings_module._NO_ACK_REREAD_DELAY_SECONDS = 0
+        self.addCleanup(
+            setattr,
+            settings_module,
+            "_NO_ACK_REREAD_DELAY_SECONDS",
+            self._original_delay,
+        )
+        self.settings = SensorSettings(self.bus, self.MS08M)
+        self.addCleanup(self.settings.close)
+
+    def test_read_response_decodes_sign_magnitude(self):
+        block = list(self.READ)
+        block[1] = 0x85  # -5 C
+        block[2] = 0x64  # +100 lx
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1CompensationResponse, block, self.MS08M
+            )
+        )
+        self.assertEqual(
+            self.settings.value(TEMPERATURE_COMPENSATION_12IN1), -5
+        )
+        self.assertEqual(
+            self.settings.value(ILLUMINANCE_COMPENSATION_12IN1), 100
+        )
+
+    async def test_write_does_not_wait_for_an_ack(self):
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1CompensationResponse, self.READ, self.MS08M
+            )
+        )
+        result = await self.settings.write(TEMPERATURE_COMPENSATION_12IN1, -5)
+        await asyncio.sleep(0)
+        self.assertTrue(result)
+        self.assertEqual(
+            self.settings.value(TEMPERATURE_COMPENSATION_12IN1), -5
+        )
+        codes = [t.operate_code for t in self.bus.network_interface.telegrams]
+        self.assertEqual(
+            codes,
+            [
+                OperateCode.WriteSensor12in1Compensation,
+                OperateCode.ReadSensor12in1Compensation,
+            ],
         )
 
 

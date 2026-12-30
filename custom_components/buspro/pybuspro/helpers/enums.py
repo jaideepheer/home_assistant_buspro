@@ -297,6 +297,26 @@ class OperateCode(Enum):
     ReadSensorBroadcastResponse = b'\x16\xB4'
     WriteSensorBroadcast = b'\x16\xB5'
     WriteSensorBroadcastResponse = b'\x16\xB6'
+
+    # 12in1 sensor family's own temperature/illuminance compensation block -
+    # a *different* opcode than the sensors-in-one PIR_BLOCK above, found in
+    # HDL Buspro Setup Tool's Sensor_12in1.cs (opcode 5697 decimal), not in
+    # the official opcode PDF. Confirmed only as a real, live-captured opcode
+    # (not previously decoded anywhere in this fork - an earlier rescan
+    # pass's "XX_QUERY_12in1_FROM_SETUP_TOOL_7" docstring placeholder at the
+    # same numeric value is unrelated dead text, not evidence either way).
+    # Response is ``[success, temp_compensation, illuminance_compensation,
+    # b2, b3]`` (same sign-magnitude encoding as PIR_BLOCK - see
+    # sensor/settings.py's SIGNED kind); b2/b3 are unrelated sensitivity
+    # fields this fork does not decode. The write-side acknowledgement
+    # opcode could not be confirmed from source without risking a collision
+    # with the real BroadcastSensorStatusResponse (0x1644 is the next
+    # sequential value and already means something else for this same
+    # device) - see Sensor12in1CompensationBlock's write(), which does not
+    # depend on a specific ack opcode for this reason.
+    ReadSensor12in1Compensation = b'\x16\x41'
+    ReadSensor12in1CompensationResponse = b'\x16\x42'
+    WriteSensor12in1Compensation = b'\x16\x43'
     WriteSensorIndicators = b'\xDB\x3C'
     WriteSensorIndicatorsResponse = b'\xDB\x3D'
     # Same values as QUERY_12in1_FROM_SETUP_TOOL_3 below (Enum alias).
