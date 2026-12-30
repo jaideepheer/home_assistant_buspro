@@ -27,6 +27,13 @@ from pybuspro.devices.sensor import (  # noqa: E402
     PIR_SENSITIVITY_12IN1,
     PIR_SENSOR,
     PIR_SENSOR_12IN1,
+    RELAY_1_MODE,
+    RELAY_1_OFF_DURATION,
+    RELAY_1_ON_DURATION,
+    RELAY_1_OPEN_DELAY,
+    RELAY_1_PROTECT_TIME,
+    RELAY_2_MODE,
+    RELAY_2_OPEN_DELAY,
     SENSOR_BROADCAST,
     STATUS_LED,
     TEMPERATURE_SENSOR,
@@ -610,6 +617,117 @@ class Sensitivity12in1Test(unittest.IsolatedAsyncioTestCase):
         # the other two 12in1 blocks) - no WRITE_PAD_LENGTH entry for this
         # block, so the write must stay 2 bytes, not be padded further.
         self.assertEqual(list(telegrams[0].payload), [55, 60])
+
+
+class RelaySetup12in1Test(unittest.IsolatedAsyncioTestCase):
+    """12in1 family's own 2 built-in relay/timer-cycle channels
+    (0x167E/0x1680). ONE opcode pair shared by both channels,
+    disambiguated by the echoed channel-number byte 0 - see
+    RELAY_1_SETUP_12IN1_BLOCK's module-docstring entry in settings.py for
+    the full citation and the explicit caveat that neither the opcode,
+    the 8-byte length, nor the byte-0-is-a-channel-echo assumption this
+    disambiguation rests on has been live-verified at all."""
+
+    MS08M = (2, 13)
+    # [success, channel_echo, mode, open_delay, protect_time, on_hi,
+    # on_lo, off_hi, off_lo] - decompiled-source-only shape, not a live
+    # capture (see class docstring above).
+    CHANNEL_1_READ = [0xF8, 1, 0, 25, 5, 0, 30, 0, 45]
+    CHANNEL_2_READ = [0xF8, 2, 1, 10, 7, 0, 90, 1, 0]
+
+    async def asyncSetUp(self):
+        self.bus = _Bus()
+        import pybuspro.devices.sensor.settings as settings_module
+
+        self._settings_module = settings_module
+        self._original_delay = settings_module._NO_ACK_REREAD_DELAY_SECONDS
+        settings_module._NO_ACK_REREAD_DELAY_SECONDS = 0
+        self.addCleanup(
+            setattr,
+            settings_module,
+            "_NO_ACK_REREAD_DELAY_SECONDS",
+            self._original_delay,
+        )
+        self.settings = SensorSettings(self.bus, self.MS08M)
+        self.addCleanup(self.settings.close)
+
+    def test_read_response_routes_each_channel_independently(self):
+        """Both channels share the exact same response opcode - this is
+        the disambiguation logic's own test, not just a decode test."""
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1RelaySetupResponse,
+                self.CHANNEL_1_READ,
+                self.MS08M,
+            )
+        )
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1RelaySetupResponse,
+                self.CHANNEL_2_READ,
+                self.MS08M,
+            )
+        )
+        self.assertFalse(self.settings.value(RELAY_1_MODE))
+        self.assertEqual(self.settings.value(RELAY_1_OPEN_DELAY), 2.5)
+        self.assertEqual(self.settings.value(RELAY_1_PROTECT_TIME), 5)
+        self.assertEqual(self.settings.value(RELAY_1_ON_DURATION), 30)
+        self.assertEqual(self.settings.value(RELAY_1_OFF_DURATION), 45)
+        self.assertTrue(self.settings.value(RELAY_2_MODE))
+        self.assertEqual(self.settings.value(RELAY_2_OPEN_DELAY), 1.0)
+
+    def test_response_with_unrecognised_echo_is_ignored(self):
+        """Defensive: an echo byte matching neither channel's own
+        read_payload must not crash or be misattributed to either one."""
+        garbage = [0xF8, 9, 0, 0, 0, 0, 0, 0, 0]
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1RelaySetupResponse, garbage, self.MS08M
+            )
+        )
+        self.assertIsNone(self.settings.value(RELAY_1_MODE))
+        self.assertIsNone(self.settings.value(RELAY_2_MODE))
+
+    async def test_write_does_not_wait_for_an_ack(self):
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1RelaySetupResponse,
+                self.CHANNEL_1_READ,
+                self.MS08M,
+            )
+        )
+        result = await self.settings.write(RELAY_1_OPEN_DELAY, 1.0)
+        await asyncio.sleep(0)
+        self.assertTrue(result)
+        self.assertEqual(self.settings.value(RELAY_1_OPEN_DELAY), 1.0)
+        telegrams = self.bus.network_interface.telegrams
+        codes = [t.operate_code for t in telegrams]
+        self.assertEqual(
+            codes,
+            [
+                OperateCode.WriteSensor12in1RelaySetup,
+                OperateCode.ReadSensor12in1RelaySetup,
+            ],
+        )
+        # byte 0 is forced to the channel number (1), not whatever the
+        # read echoed back, regardless (Sensor_12in1.cs:474) - and the
+        # read that follows carries read_payload [1] again, not [].
+        self.assertEqual(list(telegrams[0].payload), [1, 0, 10, 5, 0, 30, 0, 45])
+        self.assertEqual(list(telegrams[1].payload), [1])
+
+    async def test_write_forces_channel_byte_for_the_other_channel_too(self):
+        self.settings._telegram_received_cb(
+            _telegram(
+                OperateCode.ReadSensor12in1RelaySetupResponse,
+                self.CHANNEL_2_READ,
+                self.MS08M,
+            )
+        )
+        await self.settings.write(RELAY_2_MODE, False)
+        await asyncio.sleep(0)
+        telegrams = self.bus.network_interface.telegrams
+        self.assertEqual(list(telegrams[0].payload)[0], 2)
+        self.assertEqual(list(telegrams[1].payload), [2])
 
 
 if __name__ == "__main__":
