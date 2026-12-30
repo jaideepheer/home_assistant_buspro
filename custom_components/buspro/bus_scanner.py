@@ -36,10 +36,12 @@ _PROVOCATIONS: tuple[tuple[object, list[int]], ...] = (
     (OperateCode.ReadStatusofCurtainSwitch, [2]),
     # Same status read Climate.read_status() already performs on startup.
     (OperateCode.ReadPanelAC, [PanelACCommand.STATUS.value]),
-    (b"\x00\x0e", []),
+    # The device-remark query (0x000E/0x000F), named for the Setup Tool
+    # action that uses it rather than its own purpose in this enum.
+    (OperateCode.QUERY_12in1_FROM_SETUP_TOOL_1, []),
 )
 
-# Response to the device-remark provocation above (b"\x00\x0e"). Not in
+# Response to the device-remark provocation above. Not in
 # _LOAD_RESPONSE_OPS: a keypad answering with its own name is still a
 # keypad, not evidence of a load module.
 _DEVICE_REMARK_RESPONSE = "RESPONSE_QUERY_12in1_FROM_SETUP_TOOL_1"
