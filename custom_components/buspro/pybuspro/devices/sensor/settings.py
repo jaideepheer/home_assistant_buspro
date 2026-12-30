@@ -12,8 +12,12 @@ and written with ``block`` as payload, acknowledged with ``[0xF8]``.
     ``02 05 02 02 02 00 .. <flag>`` (flag is model specific), and a read after
     such a write still returns the old values. Writes copy the Setup Tool.
 
-``enable`` (0x161C/0x161E, 12 bytes)
-    One 0/1 byte per "Enable setting" checkbox, see ``FIELDS``.
+``enable`` (0x161C/0x161E, 11 bytes read, 12 bytes written)
+    One 0/1 byte per "Enable setting" checkbox, see ``FIELDS``. The READ
+    length is 11 (live-capture confirmed, see ``ENABLE_BLOCK`` below); the
+    WRITE length is still 12, the same "decompiled write sends more than
+    the read ever gives back" pattern as ``enable_12in1`` and
+    ``compensation_12in1`` below - see ``WRITE_PAD_LENGTH``.
 
 ``broadcast`` (0x16B3/0x16B5, 1 byte)
     "Sensor broadcast enable".
@@ -72,7 +76,14 @@ Tool 2 source; left unfixed - UNRESOLVED, do not guess):
   isn't documented there at all). A live read of the enable block from an
   actual MSP07M.4C-class device, correlated with toggling a known switch
   (e.g. "dry contact 1 enable") in the HA UI and watching which physical
-  capability changes, would settle this.
+  capability changes, would settle this. The same category ambiguity
+  applies to the WRITE length: MiniSensor.cs's non-humidity/non-MASLA/
+  non-microwave categories (``dataPack2 = new byte[12]``) and
+  Sensor_7in1.cs (also 12) agree on 12, but its "else" category
+  (``dataPack2 = new byte[13]``, used when none of the other categories'
+  device-type lists match) sends 13 - ``WRITE_PAD_LENGTH``'s 12 is only the
+  floor confirmed across every branch, not a confirmed exact match for
+  whichever category these two models actually are.
 - ``pir``: byte2 is a real, unmodeled "humidity compensation" field on the
   humidity-capable category above (same sign-magnitude encoding as byte0/1).
   Byte13 ("flag is model specific" above) is actually forced to the same
@@ -125,6 +136,8 @@ BLOCKS = {
     # carries bytes 0..10 (no field in FIELDS below maps to index 11
     # either). At 12, every real response was silently rejected by the
     # length check and the five "Enable * sensor" switches never loaded.
+    # length=11 here is the READ length only - see WRITE_PAD_LENGTH below
+    # for why a write still has to go out at 12 bytes.
     ENABLE_BLOCK: _Block(
         OperateCode.ReadSensorEnableSettings,
         OperateCode.ReadSensorEnableSettingsResponse,
@@ -199,7 +212,26 @@ FLAG_INDEX = 13
 
 # Blocks whose WRITE payload the Setup Tool sends longer than what its own
 # READ ever gives back - the mirror image of PIR_BLOCK's
-# SETUP_TOOL_WRITE_BYTES above. Sensor_12in1.cs's write path sends the
+# SETUP_TOOL_WRITE_BYTES above.
+#
+# ENABLE_BLOCK is the sensors-in-one family's own instance of this pattern:
+# Sensor_7in1.cs's write path (`numArray2 = new byte[12];
+# Array.Copy(EnableSensors, 0, numArray2, 0, 12);
+# AddBufToSndList(numArray2, 5662, ...)`, the WriteSensorEnableSettings
+# opcode 0x161E) always sends 12 bytes, even though the read response is
+# only ever 11 (see ENABLE_BLOCK's own comment). Byte 11 has no checkbox
+# that ever sets it in that file (frm7in1.cs only wires up indices 0-10),
+# so it is zero-padded, same reasoning as the two 12in1 entries below.
+# MiniSensor.cs's own write path for the same opcode (a different Setup
+# Tool device-type category, used for HDL-MSP02.4C/HDL-MSP07M.4C class
+# devices - see the module docstring's unresolved category-identification
+# note) sends 12 or 13 bytes depending on device-type category, never
+# fewer than 12; 12 is the floor confirmed across every branch of both
+# files, so it is the safest citeable pad length without guessing which
+# category applies. If a live capture ever shows writes need 13, this
+# constant must grow to 13 to match.
+#
+# Sensor_12in1.cs's write path sends the
 # full 9-byte EnableSensors array (`numArray4 = new byte[9]`,
 # `AddBufToSndList(numArray4, 5728, ...)`) even though the read response
 # is only ever 7 bytes (see ENABLE_12IN1_BLOCK's own comment) - so a write
@@ -218,7 +250,11 @@ FLAG_INDEX = 13
 # ever 1 byte (see COMPENSATION_12IN1_BLOCK's own comment). The illuminance
 # byte (index 1) is zero-padded too, same reasoning as the enable block's
 # padding: no live-confirmed value and no exposed entity for it.
-WRITE_PAD_LENGTH = {ENABLE_12IN1_BLOCK: 9, COMPENSATION_12IN1_BLOCK: 4}
+WRITE_PAD_LENGTH = {
+    ENABLE_BLOCK: 12,
+    ENABLE_12IN1_BLOCK: 9,
+    COMPENSATION_12IN1_BLOCK: 4,
+}
 
 TEMPERATURE_COMPENSATION = "temperature_compensation"
 ILLUMINANCE_COMPENSATION = "illuminance_compensation"

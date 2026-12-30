@@ -286,7 +286,12 @@ class SensorOptionsTest(unittest.IsolatedAsyncioTestCase):
         ):
             expected = list(MSP07M_ENABLE)
             expected[index] = int(value)
-            self.assertEqual(self.settings.build_write_payload(field, value), expected)
+            # +[0]: Sensor_7in1.cs's write path always sends 12 bytes (see
+            # WRITE_PAD_LENGTH in settings.py) even though the read-back is
+            # only ever 11.
+            self.assertEqual(
+                self.settings.build_write_payload(field, value), expected + [0]
+            )
 
     async def test_broadcast_and_indicators(self):
         self._receive(OperateCode.ReadSensorBroadcastResponse, [0xF8, 1])
@@ -322,6 +327,26 @@ class SensorOptionsTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertFalse(self.settings.value(PIR_LED))
+
+    async def test_enable_write_pads_to_setup_tool_length(self):
+        self._receive(
+            OperateCode.ReadSensorEnableSettingsResponse, [0xF8] + MSP07M_ENABLE
+        )
+
+        async def _ack():
+            await asyncio.sleep(0)
+            self._receive(OperateCode.WriteSensorEnableSettingsResponse, [0xF8])
+
+        ack = asyncio.ensure_future(_ack())
+        self.assertTrue(await self.settings.write(LOGIC_CONDITION, False))
+        await ack
+        telegrams = self.bus.network_interface.telegrams
+        # Sensor_7in1.cs's write path always sends 12 bytes
+        # (`numArray2 = new byte[12]`, see WRITE_PAD_LENGTH in settings.py)
+        # even though the read-back is only ever 11 - index 11 has no
+        # checkbox wired to it in that file, so it is zero-padded.
+        self.assertEqual(len(telegrams[0].payload), 12)
+        self.assertEqual(list(telegrams[0].payload)[11:], [0])
 
 
 
