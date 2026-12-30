@@ -6,6 +6,7 @@ from .control import *
 from .device import Device
 from .dimmer import DimmerDiagnostics, DimmerSettings
 from .cover import Cover
+from .cover_settings import CurtainSettings
 from .light import Light
 from .granite import GraniteSettings
 from .panel import PanelSettings

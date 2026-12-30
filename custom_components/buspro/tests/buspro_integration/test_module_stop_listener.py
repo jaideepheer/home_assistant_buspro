@@ -36,6 +36,7 @@ def _bare_module():
     module._dimmer_settings = {}
     module._panel_settings = {}
     module._granite_settings = {}
+    module._cover_settings = {}
     module._logic_controllers = {}
     return module
 

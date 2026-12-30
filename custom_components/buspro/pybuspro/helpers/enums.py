@@ -228,6 +228,33 @@ class OperateCode(Enum):
     ReadStatusofCurtainSwitch = b'\xE3\xE2'
     ReadStatusofCurtainSwitchResponse = b'\xE3\xE3'
 
+    # Per-channel curtain motor timing (relay/switch curtain modules, no
+    # position feedback), verified against HDL Buspro Setup Tool's
+    # BasicCurtain.cs. Each read request is ``[ChannelID]``, answered with
+    # ``[ChannelID, hi, lo]`` (seconds, big endian); each write sends the
+    # same ``[ChannelID, hi, lo]`` payload.
+    ReadCurtainRunTime = b'\xE8\x00'
+    ReadCurtainRunTimeResponse = b'\xE8\x01'
+    WriteCurtainRunTime = b'\xE8\x02'
+    WriteCurtainRunTimeResponse = b'\xE8\x03'
+    ReadCurtainOnDelay = b'\xE8\x05'
+    ReadCurtainOnDelayResponse = b'\xE8\x06'
+    WriteCurtainOnDelay = b'\xE8\x07'
+    WriteCurtainOnDelayResponse = b'\xE8\x08'
+    # Not sent by the Setup Tool for curtain device type 707.
+    ReadCurtainOffDelay = b'\xE8\x09'
+    ReadCurtainOffDelayResponse = b'\xE8\x0A'
+    WriteCurtainOffDelay = b'\xE8\x0B'
+    WriteCurtainOffDelayResponse = b'\xE8\x0C'
+
+    # Generic per-channel 20-byte device-stored name, shared across channel
+    # kinds (e.g. relay) - same opcode pair BasicCurtain.cs uses for a
+    # curtain channel's remark.
+    ReadChannelRemark = b'\xF0\x0E'
+    ReadChannelRemarkResponse = b'\xF0\x0F'
+    WriteChannelRemark = b'\xF0\x10'
+    WriteChannelRemarkResponse = b'\xF0\x11'
+
     ReadDryContactStatus = b'\x15\xCE'
     ReadDryContactStatusResponse = b'\x15\xCF'
 

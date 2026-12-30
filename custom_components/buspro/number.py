@@ -26,6 +26,7 @@ from .const import (
     DEVICE_TYPE_PANEL,
 )
 from .dimmer import dimmer_settings_definitions
+from .helpers.cover_settings import cover_settings_definitions
 from .helpers.entity import (
     device_info_for_address,
     managed_channel_state,
@@ -34,6 +35,11 @@ from .helpers.entity import (
 from .managed import managed_device_info, runtime_managed_devices
 from .panel import granite_settings_definitions, panel_settings_definitions
 from .helpers.sensor_settings import sensor_settings_definitions
+from .pybuspro.devices.cover_settings import (
+    off_delay_field,
+    on_delay_field,
+    run_time_field,
+)
 from .pybuspro.devices.dimmer import (
     fail_level_field,
     high_limit_field,
@@ -129,6 +135,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_granite_settings_entities(module, hass, config_entry))
     entities.extend(_dimmer_settings_entities(module, hass, config_entry))
     entities.extend(_panel_backlight_level_entities(module, hass, config_entry))
+    entities.extend(_cover_settings_entities(module, hass, config_entry))
     async_add_entities(entities)
 
 
@@ -258,6 +265,42 @@ DIMMER_NUMBERS = (
 # Modules with more channels than this (DALI) get their per-channel entities
 # disabled; enable the channels in use from the entity registry.
 DIMMER_ENABLED_CHANNELS = 8
+
+# block -> (field name builder, label); seconds, as shown by HDL Buspro
+# Setup Tool (0 - 65535s).
+COVER_NUMBERS = (
+    ("run_time", run_time_field, "run time"),
+    ("on_delay", on_delay_field, "on delay"),
+    ("off_delay", off_delay_field, "off delay"),
+)
+
+
+def _cover_settings_entities(module, hass, config_entry):
+    entities = []
+    for address, (blocks, channels, device_info) in cover_settings_definitions(
+        hass, config_entry
+    ).items():
+        settings = module.get_cover_settings(
+            parse_device_address(address), channels, blocks
+        )
+        for channel in range(1, channels + 1):
+            for block, field_for, label in COVER_NUMBERS:
+                if block not in blocks:
+                    continue
+                entities.append(
+                    BusproCoverSettingNumber(
+                        settings,
+                        address,
+                        field_for(channel),
+                        f"Channel {channel} {label}",
+                        0,
+                        65535,
+                        UnitOfTime.SECONDS,
+                        device_info,
+                        module,
+                    )
+                )
+    return entities
 
 
 def _dimmer_settings_entities(module, hass, config_entry):
@@ -416,6 +459,12 @@ class BusproPanelSettingNumber(BusproSensorSettingNumber):
     """One configuration value stored in a smart panel."""
 
     _device_label = "Panel"
+
+
+class BusproCoverSettingNumber(BusproSensorSettingNumber):
+    """One per-channel motor timing value stored in a curtain module."""
+
+    _device_label = "Curtain"
 
 
 class BusproDimmerSettingNumber(BusproSensorSettingNumber):
