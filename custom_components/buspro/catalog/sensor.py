@@ -95,8 +95,22 @@ SENSOR_MODELS = {
         # the identical 3-byte shape ([0x02, pir_led, status_led]) - so
         # this is the same block/opcode shared across both families, not
         # a new one; only the catalog wiring was missing.
+        #
+        # Sensitivity block (0x166E/0x1670, SENSITIVITY_12IN1_BLOCK) - only
+        # PIR sensitivity is exposed here. Range 1..100 matches frm12in1.cs's
+        # sbSensitivity1 HScrollBar (``.Minimum=1``, no ``.Maximum=`` line
+        # so it keeps WinForms' default of 100). Ultrasonic sensitivity
+        # (ULTRASONIC_SENSITIVITY_12IN1) is intentionally left unexposed,
+        # no entity reads it here: this model's own ``capabilities`` tuple
+        # above only confirms temperature/illuminance/motion, no
+        # ultrasonic - same conservative "don't expose a capability with
+        # no live evidence it's physically present" rule already applied
+        # elsewhere in this file. The block's 2-byte length itself is also
+        # decompiled-source-only, not yet live-verified - see
+        # SENSITIVITY_12IN1_BLOCK's own comment in sensor/settings.py.
         sensor_settings={
             "temperature_compensation_12in1": (-10, 10),
+            "pir_sensitivity_12in1": (1, 100),
             "switches": (
                 "temperature_sensor_12in1",
                 "illuminance_sensor_12in1",
