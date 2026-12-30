@@ -335,9 +335,10 @@ class PeriodicPollTest(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_added_to_hass_skips_polling_when_interval_is_none(self):
-        """An entity that never opts in to ``_polling_interval`` (e.g.
-        binary_sensor/sensor) stays push-only, through the real
-        ``async_added_to_hass`` gate - not a re-implementation of it here."""
+        """An entity that never opts in to ``_polling_interval`` (e.g. most
+        binary_sensor/sensor capabilities) stays push-only, through the
+        real ``async_added_to_hass`` gate - not a re-implementation of it
+        here."""
         device = _FakeDevice()
         entity = _FakeEntity(hass=_FakeHass(), device=device, module=None)
         entity._polling_interval = None  # opt out, like a push-only platform

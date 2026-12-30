@@ -85,13 +85,17 @@ def _compound_binary_sensor_entities(hass, module):
             if sensor_type not in {CONF_MOTION, CONF_DRY_CONTACT_1, CONF_DRY_CONTACT_2}:
                 continue
 
+            # Any value above 0 opts this entity into the periodic poll
+            # fallback; BusproBinarySensor sources the actual cadence from
+            # the user-configurable reconcile interval (see its __init__),
+            # not from this number's magnitude.
             devices.append(
                 BusproBinarySensor(
                     hass,
                     sensor,
                     sensor_type,
                     entity_config.get(CONF_DEVICE_CLASS),
-                    entity_config[CONF_SCAN_INTERVAL],
+                    entity_config[CONF_SCAN_INTERVAL] > 0,
                     entity_config[CONF_OBJECT_ID],
                     entity_config.get(CONF_UNIQUE_ID),
                     name=entity_config[CONF_NAME],
@@ -217,7 +221,7 @@ class BusproBinarySensor(BusproDeviceEntity, BinarySensorEntity):
         device,
         sensor_type,
         device_class,
-        scan_interval,
+        needs_poll,
         object_id,
         unique_id=None,
         name=None,
@@ -237,10 +241,14 @@ class BusproBinarySensor(BusproDeviceEntity, BinarySensorEntity):
             hass, device.device_address
         )
         self._attr_device_class = self._resolve_device_class(device_class)
-        
-        self._should_poll = False
-        if scan_interval > 0:
-            self._should_poll = True
+
+        # Routed through the shared BusproDeviceEntity poll timer (keyed off
+        # this capability's own _reconcile_identifier below) instead of
+        # should_poll/an implicit platform SCAN_INTERVAL, so a capability
+        # that opts into an active-read fallback follows the same
+        # user-configurable reconcile interval every other entity type
+        # does, and is skipped whenever a push already confirmed it fresh.
+        self._polling_interval = self._reconcile_interval(module) if needs_poll else None
 
         self.entity_id = generate_entity_id("binary_sensor.{}", object_id, None, hass)
 
@@ -267,12 +275,22 @@ class BusproBinarySensor(BusproDeviceEntity, BinarySensorEntity):
             return None
 
     @property
-    def should_poll(self):
-        """No polling needed within Buspro."""
-        return self._should_poll
+    def _reconcile_identifier(self):
+        """Motion/dry-contact multisensor channels share one Sensor object
+        with temperature/illuminance/humidity and must track their own
+        field's freshness, same as BusproSensor (see sensor.py and
+        pybuspro/devices/sensor/status.py's per-field ``_mark_updated``).
+        Universal-switch/single-channel/standalone dry-contact sensors are
+        never combined with another field on the same device object, and
+        ``_mark_updated()`` stamps only the bare whole-device identifier
+        for them, so they keep that default.
+        """
+        if self._sensor_type in (CONF_MOTION, CONF_DRY_CONTACT_1, CONF_DRY_CONTACT_2):
+            return f"{self._device.device_identifier}-{self._sensor_type}"
+        return self._device.device_identifier
 
-    async def async_update(self):
-        # Polling (when enabled by scan_interval) must refresh all binary sensor types.
+    async def async_update(self, *args):
+        # Polling (when enabled) must refresh all binary sensor types.
         await self._device.read_sensor_status()
 
     @property
