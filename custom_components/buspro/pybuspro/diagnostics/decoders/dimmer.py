@@ -37,9 +37,14 @@ class DimmerDecoder(DeviceTypeDecoder):
         elif code_name == "ReadLimitOfEveryChannelResponse":
             if len(payload) < 2:
                 return {"action": "read_limits", "limits": {}}
+            # payload[0] is a type byte the device echoes back (0=low/minimum,
+            # 1=high/maximum, 3=fail, 4=power_on) - not a limit value itself.
+            kind = {0: "minimum", 1: "maximum", 3: "fail", 4: "power_on"}.get(
+                payload[0], f"type_{payload[0]}"
+            )
             limits = {
-                "minimum": payload[0],
-                "channels": {i + 1: payload[i + 1] for i in range(1, len(payload))},
+                "kind": kind,
+                "channels": {i: payload[i] for i in range(1, len(payload))},
             }
             return {"action": "read_limits", "limits": limits}
 

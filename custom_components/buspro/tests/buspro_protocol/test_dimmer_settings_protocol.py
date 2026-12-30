@@ -380,7 +380,7 @@ class DimmerDiagnosticsLimitsTest(unittest.IsolatedAsyncioTestCase):
         diagnostics._telegram_received_cb(
             _telegram(OperateCode.ReadLimitOfEveryChannelResponse, HIGH_READ)
         )
-        self.assertIsNone(diagnostics.minimum_brightness)
+        self.assertIsNone(diagnostics.minimum_brightness(1))
         self.assertIsNone(diagnostics.maximum_brightness(1))
 
 

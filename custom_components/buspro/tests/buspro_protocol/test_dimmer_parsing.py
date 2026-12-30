@@ -43,11 +43,14 @@ def _make_dimmer(channel_count=CHANNEL_COUNT):
 
 
 class TestDimmerReadLimitOfEveryChannelResponse(unittest.TestCase):
-    """Opcode 0xF017 — minimum + per-channel maximum brightness.
-    payload[0]=minimum; payload[1..channel_count]=maximum per channel.
-    Guard: len(payload) >= channel_count + 1.
-    NOTE: source address filter only controls the _online flag, NOT opcode processing.
-    Opcodes are processed regardless of source address.
+    """Opcode 0xF017 — per-channel minimum/maximum brightness.
+
+    The request always carries a leading type byte (0=low/minimum,
+    1=high/maximum) which the device echoes as payload[0]; payload[1..N]
+    are the per-channel limit values for that type. A response whose type
+    byte is neither 0 nor 1 is ignored. Guard: len(payload) >= channel_count
+    + 1. NOTE: source address filter only controls the _online flag, NOT
+    opcode processing. Opcodes are processed regardless of source address.
     """
 
     def setUp(self):
@@ -57,60 +60,71 @@ class TestDimmerReadLimitOfEveryChannelResponse(unittest.TestCase):
     def tearDown(self):
         self._patcher.stop()
 
-    def test_minimum_brightness_parsed(self):
+    def test_minimum_brightness_parsed_per_channel(self):
         device = _make_dimmer()
         device._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
-                                               [10, 90, 95, 85],
+                                               [0, 10, 15, 20],
                                                source_address=DEVICE_ADDRESS))
-        self.assertEqual(device.minimum_brightness, 10)
+        self.assertEqual(device.minimum_brightness(1), 10)
+        self.assertEqual(device.minimum_brightness(2), 15)
+        self.assertEqual(device.minimum_brightness(3), 20)
 
     def test_maximum_brightness_per_channel(self):
         device = _make_dimmer()
         device._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
-                                               [10, 90, 95, 85],
+                                               [1, 90, 95, 85],
                                                source_address=DEVICE_ADDRESS))
         self.assertEqual(device.maximum_brightness(1), 90)
         self.assertEqual(device.maximum_brightness(2), 95)
         self.assertEqual(device.maximum_brightness(3), 85)
 
+    def test_unknown_type_byte_ignored(self):
+        device = _make_dimmer()
+        device._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
+                                               [3, 10, 15, 20],
+                                               source_address=DEVICE_ADDRESS))
+        device._call_device_updated.assert_not_called()
+        self.assertIsNone(device.minimum_brightness(1))
+        self.assertIsNone(device.maximum_brightness(1))
+
     def test_short_payload_ignored(self):
         device = _make_dimmer()
         # channel_count=3 requires 4 bytes minimum; only 2 provided
         device._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
-                                               [10, 90],
+                                               [0, 10],
                                                source_address=DEVICE_ADDRESS))
         device._call_device_updated.assert_not_called()
-        self.assertIsNone(device.minimum_brightness)
+        self.assertIsNone(device.minimum_brightness(1))
 
     def test_exactly_minimum_payload_accepted(self):
         device = _make_dimmer()
         device._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
-                                               [10, 90, 95, 85],
+                                               [0, 10, 15, 20],
                                                source_address=DEVICE_ADDRESS))
-        self.assertEqual(device.minimum_brightness, 10)
+        self.assertEqual(device.minimum_brightness(1), 10)
         device._call_device_updated.assert_called_once()
 
     def test_opcode_processed_regardless_of_source_address(self):
         """Source address filter only sets the online flag, not gate opcodes."""
         device = _make_dimmer()
         device._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
-                                               [10, 90, 95, 85],
+                                               [0, 10, 15, 20],
                                                source_address=(9, 9)))
         # Fields ARE still updated
-        self.assertEqual(device.minimum_brightness, 10)
+        self.assertEqual(device.minimum_brightness(1), 10)
         # But online flag is NOT set (source doesn't match device address)
         self.assertIsNone(device.online)
 
     def test_online_flag_set_only_when_source_matches(self):
         device = _make_dimmer()
         device._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
-                                               [10, 90, 95, 85],
+                                               [0, 10, 15, 20],
                                                source_address=(9, 9)))
         self.assertIsNone(device.online)
 
         device2 = _make_dimmer()
         device2._telegram_received_cb(_telegram(OperateCode.ReadLimitOfEveryChannelResponse,
-                                                [10, 90, 95, 85],
+                                                [0, 10, 15, 20],
                                                 source_address=DEVICE_ADDRESS))
         self.assertTrue(device2.online)
 

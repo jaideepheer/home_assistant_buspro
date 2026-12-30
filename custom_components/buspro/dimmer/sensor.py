@@ -23,20 +23,20 @@ def dimmer_diagnostic_sensors(hass, module, config_entry):
     ).items():
         device_address = parse_device_address(address)
         diagnostics = module.get_dimmer_diagnostics(device_address, channel_count)
-        if address not in configurable:
-            entities.append(
-                BusproDimmerDiagnosticSensor(
-                    hass,
-                    diagnostics,
-                    address,
-                    "minimum_brightness",
-                    "Minimum brightness",
-                    device_info,
-                    module=module,
-                )
-            )
         for channel in range(1, channel_count + 1):
             if address not in configurable:
+                entities.append(
+                    BusproDimmerDiagnosticSensor(
+                        hass,
+                        diagnostics,
+                        address,
+                        "minimum_brightness",
+                        f"Channel {channel} minimum brightness",
+                        device_info,
+                        channel,
+                        module=module,
+                    )
+                )
                 entities.append(
                     BusproDimmerDiagnosticSensor(
                         hass,
@@ -118,7 +118,7 @@ class BusproDimmerDiagnosticSensor(SensorEntity):
     @property
     def native_value(self):
         if self._sensor_type == "minimum_brightness":
-            return self._diagnostics.minimum_brightness
+            return self._diagnostics.minimum_brightness(self._channel)
         if self._sensor_type == "maximum_brightness":
             return self._diagnostics.maximum_brightness(self._channel)
         load_type = self._diagnostics.load_type(self._channel)

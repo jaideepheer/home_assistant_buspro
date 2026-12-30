@@ -15,7 +15,7 @@ class DimmerDiagnostics(Device):
         super().__init__(buspro, device_address)
         self.read_limits = read_limits
         self._channel_count = channel_count
-        self._minimum_brightness = None
+        self._minimum_brightness = [None] * channel_count
         self._maximum_brightness = [None] * channel_count
         self._load_types = [None] * channel_count
         self._online = None
@@ -32,10 +32,20 @@ class DimmerDiagnostics(Device):
         if telegram.operate_code == OperateCode.ReadLimitOfEveryChannelResponse:
             if not self.read_limits:
                 return
+            # The reply is [type, ch1..chN]: the read request always carries
+            # a leading type byte (0 = low/minimum limit, 1 = high/maximum
+            # limit) which the device echoes back as payload[0] - it is not
+            # itself a brightness value. See DimmerSettings._store_limits,
+            # which decodes the same opcode the same way.
             if len(payload) < self._channel_count + 1:
                 return
-            self._minimum_brightness = payload[0]
-            self._maximum_brightness = payload[1 : self._channel_count + 1]
+            kind, values = payload[0], payload[1 : self._channel_count + 1]
+            if kind == 0:
+                self._minimum_brightness = values
+            elif kind == 1:
+                self._maximum_brightness = values
+            else:
+                return
             self._on_confirmed_update()
         elif telegram.operate_code == OperateCode.ReadChannelLoadTypeResponse:
             if len(payload) < self._channel_count:
@@ -60,7 +70,9 @@ class DimmerDiagnostics(Device):
         await self._send_query(OperateCode.IsDeviceOnline)
         await asyncio.sleep(1)
         if self.read_limits:
-            await self._send_query(OperateCode.ReadLimitOfEveryChannel)
+            await self._send_query(OperateCode.ReadLimitOfEveryChannel, [0])
+            await asyncio.sleep(1)
+            await self._send_query(OperateCode.ReadLimitOfEveryChannel, [1])
             await asyncio.sleep(1)
         await self._send_query(OperateCode.ReadChannelLoadType)
 
@@ -77,9 +89,8 @@ class DimmerDiagnostics(Device):
     def online(self):
         return self._online
 
-    @property
-    def minimum_brightness(self):
-        return self._minimum_brightness
+    def minimum_brightness(self, channel):
+        return self._minimum_brightness[channel - 1]
 
     def maximum_brightness(self, channel):
         return self._maximum_brightness[channel - 1]
