@@ -60,6 +60,7 @@ class BusproModule:
         self._granite_settings = {}
         self._cover_settings = {}
         self._logic_controllers = {}
+        self._poll_interval_overrides = {}
         self._diagnostics = None  # Initialize diagnostics
         self.init_hdl()
 
@@ -153,6 +154,18 @@ class BusproModule:
                 self.hdl, key, channel_count, blocks
             )
         return self._relay_settings[key]
+
+    def get_poll_interval_override(self, device_address, entity_key, default=None):
+        """Return the shared, live-editable poll-interval override for one
+        entity (device_address + entity_key, e.g. the sensor_type) -
+        created once, then shared between the polled entity and its
+        paired BusproPollIntervalNumber. See poll_interval.py."""
+        from .poll_interval import PollIntervalOverride
+
+        key = (tuple(device_address), entity_key)
+        if key not in self._poll_interval_overrides:
+            self._poll_interval_overrides[key] = PollIntervalOverride(default)
+        return self._poll_interval_overrides[key]
 
     def get_sensor_settings(self, device_address, write_flag=0):
         """Return the shared configuration reader/writer for a multisensor."""

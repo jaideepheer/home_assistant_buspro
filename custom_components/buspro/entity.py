@@ -27,6 +27,10 @@ class BusproDeviceEntity:
     _configured_unique_id = None
     _channel_enabled = True
     _polling_interval = None
+    # Set from self._polling_interval the first time it's used (see
+    # async_added_to_hass) - the value _reschedule_polling falls back to
+    # when a live PollIntervalOverride edit clears back to None.
+    _default_polling_interval = None
     # False when several entities share the device (multisensors); the
     # module that created it closes it instead.
     _owns_device = True
@@ -56,16 +60,31 @@ class BusproDeviceEntity:
         )
         self.async_register_callbacks()
         if self._polling_interval is not None:
+            self._default_polling_interval = self._polling_interval
             self._schedule_polling()
 
     @staticmethod
-    def _reconcile_interval(module):
+    def _reconcile_interval(module, override_seconds=None):
         """Effective periodic re-poll interval.
 
-        Reads the module's configured value (edited in the gateway options
-        step, applied on reload) and falls back to the default only when the
-        entity has no module, e.g. a legacy YAML-configured device.
+        ``override_seconds``, when given, wins outright - this is for a
+        capability with no passive push path at all (e.g. a "sensors in
+        one" multisensor's illuminance, which only ever updates via its
+        own active poll - see sensor/status.py), where the shared
+        gateway-wide interval below is deliberately conservative (to avoid
+        needless bus traffic for the many entities that *do* get pushed)
+        and would otherwise be this capability's only update mechanism
+        too. Declarative source: a channel's ``poll_interval_seconds``
+        (see CONF_CHANNEL_POLL_INTERVAL) or a live
+        BusproPollIntervalNumber edit - see sensor.py/number.py.
+
+        Without an override, reads the module's configured value (edited
+        in the gateway options step, applied on reload) and falls back to
+        the default only when the entity has no module, e.g. a legacy
+        YAML-configured device.
         """
+        if override_seconds is not None:
+            return timedelta(seconds=float(override_seconds))
         interval = getattr(module, "state_reconcile_interval", None)
         if interval is not None:
             return interval
@@ -82,6 +101,27 @@ class BusproDeviceEntity:
         making it look falsely fresh too.
         """
         return self._device.device_identifier
+
+    def _reschedule_polling(self, interval_seconds):
+        """Cancel the current poll timer (if any) and re-arm it with a new
+        interval - for a live BusproPollIntervalNumber edit to take effect
+        immediately instead of waiting for the entity to be re-added. A
+        ``None`` interval falls back to this entity's own default, set
+        once at construction time (see ``self._polling_interval``'s
+        original value, kept in ``_default_polling_interval``)."""
+        if self._unsub_start_poll is not None:
+            self._unsub_start_poll()
+            self._unsub_start_poll = None
+        if self._unsub_poll_interval is not None:
+            self._unsub_poll_interval()
+            self._unsub_poll_interval = None
+        self._polling_interval = (
+            timedelta(seconds=float(interval_seconds))
+            if interval_seconds is not None
+            else self._default_polling_interval
+        )
+        if self._polling_interval is not None:
+            self._schedule_polling()
 
     def _schedule_polling(self):
         from homeassistant.helpers import event

@@ -48,6 +48,18 @@ CONF_CHANNEL_TRAVEL_TIME = "travel_time_seconds"
 # own `dimmable`. Left unset: the model's own dimmable flag applies,
 # exactly as before this existed.
 CONF_CHANNEL_DIMMABLE = "dimmable"
+# Multisensor channels only (currently). Overrides the gateway-wide
+# state_reconcile_interval for just this one entity - for a capability
+# with no passive push path at all (e.g. illuminance on the
+# "sensors_in_one" family, which only ever updates via its own active
+# poll), the shared gateway interval is deliberately conservative and
+# would otherwise be this capability's only update mechanism too. Left
+# unset: the gateway-wide interval applies, exactly as before this
+# existed. A paired BusproPollIntervalNumber entity (see number.py) lets
+# this be adjusted live without a reload, for experimentation - that
+# live value, not this YAML default, is what actually takes effect once
+# either is set; see sensor.py.
+CONF_CHANNEL_POLL_INTERVAL = "poll_interval_seconds"
 # Splits one physical address's channels across several HA devices/areas; a
 # device-centric YAML entry omitting this belongs to the default device (the
 # whole address), keeping pre-existing Device Registry identity unchanged.

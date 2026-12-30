@@ -28,6 +28,7 @@ from .const import (
     SENSOR_TYPES,
     DATA_BUSPRO,
     CONF_OFFSET,
+    CONF_CHANNEL_POLL_INTERVAL,
     CONF_OBJECT_ID,
     CONF_UNIQUE_ID,
     CONF_CHANNELS,
@@ -145,6 +146,13 @@ def _managed_sensor_entities(hass, module, config_entry):
             # all; the actual cadence (when it does) is the user-configurable
             # reconcile interval - see BusproSensor.__init__.
             needs_poll = sensor_type in ILLUMINANCE_TYPES
+            poll_override = (
+                module.get_poll_interval_override(
+                    address, sensor_type, default=channel.get(CONF_CHANNEL_POLL_INTERVAL)
+                )
+                if needs_poll
+                else None
+            )
             entities.append(
                 BusproSensor(
                     hass,
@@ -158,6 +166,7 @@ def _managed_sensor_entities(hass, module, config_entry):
                     device_info=info,
                     module=module,
                     channel_enabled=channel_enabled,
+                    poll_interval_override=poll_override,
                 )
             )
     return entities
@@ -184,6 +193,7 @@ class BusproSensor(BusproDeviceEntity, SensorEntity):
         device_info=None,
         module=None,
         channel_enabled=True,
+        poll_interval_override=None,
     ):
         self._hass = hass
         self._device = device
@@ -214,9 +224,35 @@ class BusproSensor(BusproDeviceEntity, SensorEntity):
         # needs an active-read fallback (e.g. illuminance - see
         # _managed_sensor_entities) follows the same user-configurable
         # reconcile interval every other entity type does, and is skipped
-        # whenever a push already confirmed it fresh.
-        self._polling_interval = self._reconcile_interval(module) if needs_poll else None
+        # whenever a push already confirmed it fresh. poll_interval_override
+        # (see poll_interval.py), when given, wins over that shared interval
+        # for just this one entity - declared via CONF_CHANNEL_POLL_INTERVAL
+        # and/or live-edited through the paired BusproPollIntervalNumber.
+        self._poll_interval_override = poll_interval_override
+        self._polling_interval = (
+            self._reconcile_interval(
+                module,
+                override_seconds=(
+                    poll_interval_override.value if poll_interval_override else None
+                ),
+            )
+            if needs_poll
+            else None
+        )
         self.entity_id = generate_entity_id("sensor.{}", object_id, None, hass)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        if self._poll_interval_override is not None:
+            self._poll_interval_override.add_listener(self._on_poll_interval_changed)
+
+    async def async_will_remove_from_hass(self):
+        if self._poll_interval_override is not None:
+            self._poll_interval_override.remove_listener(self._on_poll_interval_changed)
+        await super().async_will_remove_from_hass()
+
+    def _on_poll_interval_changed(self, new_value):
+        self._reschedule_polling(new_value)
 
     @callback
     def async_register_callbacks(self):

@@ -18,12 +18,16 @@ from homeassistant.helpers.entity import generate_entity_id
 from .entity import BusproDeviceEntity
 from .const import (
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_POLL_INTERVAL,
     CONF_CHANNELS,
     CONF_DEVICE_TYPE,
     CONF_OBJECT_ID,
     CONF_UNIQUE_ID,
     DATA_BUSPRO_CONFIG,
+    DEVICE_TYPE_MULTISENSOR,
     DEVICE_TYPE_PANEL,
+    MIN_STATE_RECONCILE_INTERVAL_SECONDS,
+    SENSOR_TYPES,
 )
 from .dimmer import dimmer_settings_definitions
 from .helpers.cover_settings import cover_settings_definitions
@@ -147,7 +151,89 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_relay_settings_entities(module, hass, config_entry))
     entities.extend(_panel_backlight_level_entities(module, hass, config_entry))
     entities.extend(_cover_settings_entities(module, hass, config_entry))
+    entities.extend(_poll_interval_numbers(module, hass, config_entry))
     async_add_entities(entities)
+
+
+def _poll_interval_numbers(module, hass, config_entry):
+    """Live override of the reconcile-poll interval for a multisensor
+    channel that has no passive push path at all (currently: illuminance
+    on the "sensors_in_one" family - see sensor.py's ``needs_poll``).
+    Shares one PollIntervalOverride per (address, sensor_type) with the
+    matching BusproSensor - see module.get_poll_interval_override."""
+    entity_registry = er.async_get(hass)
+    entities = []
+    for device_config in runtime_managed_devices(hass, config_entry):
+        if device_config.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_MULTISENSOR:
+            continue
+        address = parse_device_address(device_config["address"])
+        info = managed_device_info(device_config)
+        for channel in device_config[CONF_CHANNELS]:
+            sensor_type = channel[CONF_CHANNEL_NUMBER]
+            # Device-centric YAML channel keys are always this plain
+            # string (sensor.py's ILLUMINANCE_TYPES also matches HA's own
+            # ILLUMINANCE constant, needed only for the legacy
+            # entity-centric path number.py doesn't use) - not imported
+            # from .sensor to avoid pulling the whole sensor platform
+            # module (and its homeassistant.components.sensor import)
+            # into number.py's own test/setup path.
+            if sensor_type != "illuminance":
+                continue
+            channel_enabled, create = managed_channel_state(
+                entity_registry, "sensor", channel
+            )
+            if not create:
+                continue
+            override = module.get_poll_interval_override(
+                address, sensor_type, default=channel.get(CONF_CHANNEL_POLL_INTERVAL)
+            )
+            entities.append(
+                BusproPollIntervalNumber(
+                    override,
+                    f"{channel[CONF_UNIQUE_ID]}-poll_interval",
+                    info,
+                    module,
+                )
+            )
+    return entities
+
+
+class BusproPollIntervalNumber(NumberEntity):
+    """Live, per-entity override of the reconcile-poll interval (see
+    poll_interval.py) - not written to the device, purely local. Changing
+    it does not persist across a restart unless also set via
+    CONF_CHANNEL_POLL_INTERVAL in YAML; this entity is for experimenting
+    with a value before committing it there, matching this project's
+    "YAML is declarative, the UI is for experiments" convention."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = MIN_STATE_RECONCILE_INTERVAL_SECONDS
+    _attr_native_max_value = 3600
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+
+    def __init__(self, override, unique_id, device_info, module):
+        self._override = override
+        self._module = module
+        self._attr_name = "Poll interval"
+        self._attr_unique_id = unique_id
+        self._attr_device_info = device_info
+
+    @property
+    def available(self):
+        connected = self._module.connected if self._module is not None else True
+        return connected
+
+    @property
+    def native_value(self):
+        return self._override.value
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._override.set(value)
+        self.async_write_ha_state()
 
 
 def _panel_backlight_level_entities(module, hass, config_entry):
