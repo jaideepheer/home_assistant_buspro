@@ -17,6 +17,7 @@ from .const import (
     CONF_CHANNEL_ENABLED,
     CONF_CHANNEL_LOAD_TYPE,
     CONF_CHANNEL_NUMBER,
+    CONF_CHANNEL_POLL_INTERVAL,
     CONF_CHANNEL_REVERSE,
     CONF_CHANNEL_DIMMABLE,
     CONF_CHANNEL_TRAVEL_TIME,
@@ -38,6 +39,7 @@ from .const import (
     DEFAULT_SENSOR_MODEL,
     DEVICE_TYPE_DIMMER,
     DEVICE_TYPE_RELAY,
+    MIN_STATE_RECONCILE_INTERVAL_SECONDS,
 )
 from .pybuspro.helpers.enums import PanelACMode
 
@@ -94,6 +96,16 @@ CHANNEL_SCHEMA = vol.Schema({
     vol.Optional(CONF_CHANNEL_TRAVEL_TIME): vol.All(cv.positive_float, vol.Range(min=0.1)),
     # Fan channels only; see const.py.
     vol.Optional(CONF_CHANNEL_DIMMABLE): cv.boolean,
+    # Multisensor illuminance/motion channels with no passive push path
+    # fast enough on their own; see poll_interval.py and
+    # entity.py's _reconcile_interval. Never added here when that feature
+    # was first built (only ever tested through the live
+    # BusproPollIntervalNumber UI edit, which bypasses this YAML schema
+    # entirely) - caught live this session the first time anyone declared
+    # it in YAML (devices.nix), which failed integration setup entirely.
+    vol.Optional(CONF_CHANNEL_POLL_INTERVAL): vol.All(
+        vol.Coerce(float), vol.Range(min=MIN_STATE_RECONCILE_INTERVAL_SECONDS)
+    ),
 })
 
 # Dimmers only: channels (red, green, blue[, white]) driven as one light.
