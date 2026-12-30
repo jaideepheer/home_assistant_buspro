@@ -181,10 +181,19 @@ class DeviceSpecTypingTest(unittest.TestCase):
     def test_missing_optional_field_gets_its_real_default(self):
         spec = DeviceSpec(device_type="relay", channels=4)
         self.assertIsNone(spec.dimmer_settings)
+        self.assertIsNone(spec.relay_settings)
         self.assertIsNone(spec.channel_types)
         self.assertFalse(spec.configurable_channels)
         self.assertEqual(spec.capabilities, ())
         self.assertEqual(spec.button_count, 0)
+
+    def test_relay_models_declare_the_baseline_settings(self):
+        for model, spec in DEVICE_CATALOG.items():
+            if spec.device_type != "relay":
+                continue
+            self.assertEqual(
+                spec.relay_settings, ("on_delay", "protect_delay"), model
+            )
 
     def test_unknown_attribute_raises_instead_of_returning_none(self):
         spec = DEVICE_CATALOG["HDL-MR0410.431"]

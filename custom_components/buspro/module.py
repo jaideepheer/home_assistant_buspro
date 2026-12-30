@@ -55,6 +55,7 @@ class BusproModule:
         self._dimmer_diagnostics = {}
         self._sensor_settings = {}
         self._dimmer_settings = {}
+        self._relay_settings = {}
         self._panel_settings = {}
         self._granite_settings = {}
         self._logic_controllers = {}
@@ -140,6 +141,17 @@ class BusproModule:
             if diagnostics is not None:
                 diagnostics.read_limits = False
         return self._dimmer_settings[key]
+
+    def get_relay_settings(self, device_address, channel_count, blocks=None):
+        """Return the shared per-channel configuration of a relay module."""
+        from .pybuspro.devices import RelaySettings
+
+        key = tuple(device_address)
+        if key not in self._relay_settings:
+            self._relay_settings[key] = RelaySettings(
+                self.hdl, key, channel_count, blocks
+            )
+        return self._relay_settings[key]
 
     def get_sensor_settings(self, device_address, write_flag=0):
         """Return the shared configuration reader/writer for a multisensor."""
@@ -288,6 +300,7 @@ class BusproModule:
                 self._dimmer_diagnostics,
                 self._sensor_settings,
                 self._dimmer_settings,
+                self._relay_settings,
                 self._panel_settings,
                 self._granite_settings,
                 self._logic_controllers,

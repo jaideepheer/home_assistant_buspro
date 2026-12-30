@@ -30,6 +30,7 @@ from .helpers.entity import (
     device_info_for_address,
     managed_channel_state,
     parse_device_address,
+    relay_settings_definitions,
 )
 from .managed import managed_device_info, runtime_managed_devices
 from .panel import granite_settings_definitions, panel_settings_definitions
@@ -40,6 +41,14 @@ from .pybuspro.devices.dimmer import (
     low_limit_field,
     max_dimming_field,
     power_on_level_field,
+)
+from .pybuspro.devices.relay import (
+    off_delay_field,
+    off_protect_delay_field,
+    on_delay_field,
+    POWER_ON_SCENE_ID_FIELD,
+    protect_delay_field,
+    stair_runtime_field,
 )
 from .pybuspro.devices import granite
 from .pybuspro.devices.panel import (
@@ -128,6 +137,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     entities.extend(_panel_settings_entities(module, hass, config_entry))
     entities.extend(_granite_settings_entities(module, hass, config_entry))
     entities.extend(_dimmer_settings_entities(module, hass, config_entry))
+    entities.extend(_relay_settings_entities(module, hass, config_entry))
     entities.extend(_panel_backlight_level_entities(module, hass, config_entry))
     async_add_entities(entities)
 
@@ -298,6 +308,95 @@ def _dimmer_settings_entities(module, hass, config_entry):
     return entities
 
 
+# (group, field builder, label, (min, max), unit, step), one entity per
+# channel; ranges as shown by HDL Buspro Setup Tool. Minutes is spelled out
+# as "min" rather than UnitOfTime.MINUTES: nothing else in this fork needs
+# that member, so it is missing from the lightweight test stubs.
+RELAY_CHANNEL_NUMBERS = (
+    ("on_delay", on_delay_field, "on delay", (0, 25.0), UnitOfTime.SECONDS, 0.1),
+    ("protect_delay", protect_delay_field, "protection delay", (0, 60), "min", 1),
+    ("off_delay", off_delay_field, "off delay", (0, 25.0), UnitOfTime.SECONDS, 0.1),
+    (
+        "off_delay",
+        off_protect_delay_field,
+        "off protection delay",
+        (0, 60),
+        "min",
+        1,
+    ),
+    (
+        "stair",
+        stair_runtime_field,
+        "stair light auto-off time",
+        (0, 3600),
+        UnitOfTime.SECONDS,
+        1,
+    ),
+)
+
+# (group, field, label, (min, max), unit, step), one entity per module - the
+# scene to recall after a power loss is scoped to the relay's Area, not a
+# channel.
+RELAY_MODULE_NUMBERS = (
+    (
+        "power_on_scene",
+        POWER_ON_SCENE_ID_FIELD,
+        "power-on recovery scene",
+        (0, 255),
+        None,
+        1,
+    ),
+)
+
+
+def _relay_settings_entities(module, hass, config_entry):
+    entities = []
+    for address, (blocks, channel_count, device_info) in relay_settings_definitions(
+        hass, config_entry
+    ).items():
+        settings = module.get_relay_settings(
+            parse_device_address(address), channel_count, blocks
+        )
+        for channel in range(1, channel_count + 1):
+            for group, field_for, label, (minimum, maximum), unit, step in (
+                RELAY_CHANNEL_NUMBERS
+            ):
+                if group not in blocks:
+                    continue
+                entities.append(
+                    BusproRelaySettingNumber(
+                        settings,
+                        address,
+                        field_for(channel),
+                        f"Channel {channel} {label}",
+                        minimum,
+                        maximum,
+                        unit,
+                        device_info,
+                        module,
+                        step,
+                    )
+                )
+        for group, field, label, (minimum, maximum), unit, step in RELAY_MODULE_NUMBERS:
+            if group not in blocks:
+                continue
+            entities.append(
+                BusproRelaySettingNumber(
+                    settings,
+                    address,
+                    field,
+                    label,
+                    minimum,
+                    maximum,
+                    unit,
+                    device_info,
+                    module,
+                    step,
+                )
+            )
+    return entities
+
+
 def _sensor_settings_entities(module, hass, config_entry):
     entities = []
     for address, (spec, device_info) in sensor_settings_definitions(
@@ -430,6 +529,13 @@ class BusproDimmerSettingNumber(BusproSensorSettingNumber):
     """One per-channel configuration value stored in a dimmer."""
 
     _device_label = "Dimmer"
+
+
+class BusproRelaySettingNumber(BusproSensorSettingNumber):
+    """One per-channel (or Area-scoped) configuration value stored in a
+    relay module."""
+
+    _device_label = "Relay"
 
 
 # noinspection PyAbstractClass

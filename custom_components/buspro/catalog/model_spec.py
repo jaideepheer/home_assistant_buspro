@@ -41,6 +41,12 @@ class DeviceSpec:
     # Mixed-output: fixed channel number -> "relay"/"dimmer" split.
     channel_types: dict[int, str] | None = None
 
+    # Relay: per-channel on/protect/off delays, stair-light auto-off,
+    # exclusion and the Area's power-on-recovery scene (see
+    # pybuspro/devices/relay/settings.py). Group names, not wire-level
+    # blocks - see that module's ``GROUPS``.
+    relay_settings: tuple[str, ...] | None = None
+
     # Multisensor.
     profile: str | None = None
     motion_uv_switch: int | None = None

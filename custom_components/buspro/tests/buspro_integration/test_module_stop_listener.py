@@ -34,6 +34,7 @@ def _bare_module():
     module._dimmer_diagnostics = {}
     module._sensor_settings = {}
     module._dimmer_settings = {}
+    module._relay_settings = {}
     module._panel_settings = {}
     module._granite_settings = {}
     module._logic_controllers = {}
