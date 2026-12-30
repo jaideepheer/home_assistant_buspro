@@ -4,7 +4,6 @@ This component provides fan support for Buspro.
 
 import logging
 import time
-from datetime import timedelta
 from typing import Any, Optional
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
@@ -121,7 +120,7 @@ class BusproFan(BusproDeviceEntity, RestoreEntity, FanEntity):
                 FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF
             )
 
-        self._polling_interval = timedelta(minutes=60)
+        self._polling_interval = self._reconcile_interval(module)
         self.entity_id = generate_entity_id("fan.{}", object_id, None, hass)
 
     async def async_update(self, *args):
