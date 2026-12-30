@@ -31,6 +31,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   did not answer it, the entity stayed empty until the next periodic poll.
   They now share the retry (up to five times, until the module answers)
   that floor heating was already fixed to use.
+- **A second gateway's devices could show up while editing the first.**
+  The options flow's device list and its "edit devices" menu entry were
+  only checking for a Buspro-domain identifier, not which config entry
+  actually owned the device - with two Buspro gateways set up, editing one
+  could show the other's devices too.
+- **Fans ignored the configured reconcile interval.** Light, switch, cover
+  and climate entities already reread the configured interval on reload;
+  fans still polled on a fixed hourly timer regardless of that setting.
+- **The reconcile interval accepted dangerously small values.** Nothing
+  stopped configuring e.g. a 1-second interval, which on an installation
+  with many channels would flood the bus with status-read telegrams.
+  30 seconds is now the minimum.
+- **Turning an AC back on always switched it to cool.** It now restores
+  whichever mode (heat, fan, auto, dry, cool) the unit last reported,
+  falling back to cool only when no mode is known yet (e.g. right after
+  startup, before the first status read).
 
 ## [3.12.0] - 2026-12-28
 
