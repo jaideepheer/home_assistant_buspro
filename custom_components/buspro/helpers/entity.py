@@ -277,3 +277,29 @@ def managed_channel_state(entity_registry, domain, channel):
         entity_registry, domain, channel["unique_id"], enabled
     )
     return enabled, runtime_enabled or not enabled
+
+
+def relay_settings_definitions(hass, config_entry):
+    """Return ``{address: (blocks, channel_count, device_info)}`` of relay
+    modules whose per-channel settings (see pybuspro/devices/relay/settings.py)
+    can be edited, i.e. whose catalog model declares ``relay_settings``."""
+    from ..managed import managed_device_info, runtime_managed_devices
+
+    definitions = {}
+    for device in registry_device_definitions(hass, config_entry):
+        spec = DEVICE_CATALOG.get(device.get("model")) or DeviceSpec()
+        if spec.relay_settings:
+            definitions[device["address"]] = (
+                tuple(spec.relay_settings),
+                int(spec.channels),
+                device["device_info"],
+            )
+    for device_config in runtime_managed_devices(hass, config_entry):
+        spec = DEVICE_CATALOG.get(device_config.get("model")) or DeviceSpec()
+        if spec.relay_settings:
+            definitions[device_config["address"]] = (
+                tuple(spec.relay_settings),
+                int(spec.channels),
+                managed_device_info(device_config),
+            )
+    return definitions

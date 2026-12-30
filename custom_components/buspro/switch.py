@@ -17,12 +17,18 @@ from .helpers.entity import (
     device_info_for_address,
     managed_channel_state,
     parse_device_address,
+    relay_settings_definitions,
     sync_registry_enabled_state,
 )
 from .logic_controller.switch import logic_controller_equipment_enable_switches
 from .panel import granite_settings_definitions, panel_settings_definitions
 from .helpers.sensor_settings import sensor_settings_definitions
 from .pybuspro.devices import granite
+from .pybuspro.devices.relay import (
+    exclusion_field,
+    POWER_ON_SCENE_ENABLED_FIELD,
+    stair_enable_field,
+)
 from .pybuspro.devices.panel import (
     BROADCAST_TEMPERATURE,
     ECO_MODE,
@@ -136,6 +142,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
                 )
             )
     entities.extend(_sensor_settings_switches(module, hass, config_entry))
+    entities.extend(_relay_settings_switches(module, hass, config_entry))
     entities.extend(_panel_settings_switches(module, hass, config_entry))
     entities.extend(_granite_settings_switches(module, hass, config_entry))
     entities.extend(_panel_backlight_switches(module, hass, config_entry))
@@ -177,6 +184,52 @@ def _sensor_settings_switches(module, hass, config_entry):
                     address,
                     field,
                     SENSOR_SETTING_SWITCH_NAMES[field],
+                    device_info,
+                    module,
+                )
+            )
+    return entities
+
+
+def _relay_settings_switches(module, hass, config_entry):
+    """On/off configuration options stored in supported relay modules."""
+    entities = []
+    for address, (blocks, channel_count, device_info) in relay_settings_definitions(
+        hass, config_entry
+    ).items():
+        settings = module.get_relay_settings(
+            parse_device_address(address), channel_count, blocks
+        )
+        if "stair" in blocks:
+            for channel in range(1, channel_count + 1):
+                entities.append(
+                    BusproRelaySettingSwitch(
+                        settings,
+                        address,
+                        stair_enable_field(channel),
+                        f"Channel {channel} stair light auto-off",
+                        device_info,
+                        module,
+                    )
+                )
+            for pair in range(1, channel_count // 2 + 1):
+                entities.append(
+                    BusproRelaySettingSwitch(
+                        settings,
+                        address,
+                        exclusion_field(pair),
+                        f"Channel {pair * 2 - 1}/{pair * 2} exclusion",
+                        device_info,
+                        module,
+                    )
+                )
+        if "power_on_scene" in blocks:
+            entities.append(
+                BusproRelaySettingSwitch(
+                    settings,
+                    address,
+                    POWER_ON_SCENE_ENABLED_FIELD,
+                    "Restore scene on power on",
                     device_info,
                     module,
                 )
@@ -429,6 +482,12 @@ class BusproPanelSettingSwitch(BusproSensorSettingSwitch):
     """One on/off option stored in a smart panel."""
 
     _device_label = "Panel"
+
+
+class BusproRelaySettingSwitch(BusproSensorSettingSwitch):
+    """One on/off option stored in a relay module."""
+
+    _device_label = "Relay"
 
 
 # noinspection PyAbstractClass

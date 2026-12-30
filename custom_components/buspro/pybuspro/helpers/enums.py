@@ -424,6 +424,62 @@ class OperateCode(Enum):
     QUERY_12in1_FROM_SETUP_TOOL_9 = b'\x16\xA9'
     RESPONSE_QUERY_12in1_FROM_SETUP_TOOL_9 = b'\x16\xAA'
 
+    # Relay per-channel configuration, decoded from HDL Buspro Setup Tool's
+    # Relay.cs / RelayChannel.cs (decompiled) and corroborated by the HDL
+    # SmartBus Programming Manual s.23.7 "Relay Settings" (0-25.0s open
+    # delay, 0-60min protection delay) - see
+    # pybuspro/devices/relay/settings.py. ReadSafeguardTimeOfChannel /
+    # ModifySafeguardTimeOfChannel above are the ON-state protection delay;
+    # ReadDelayOfTurnOnChannel / ModifyDelayOfTurnOnChannel above are the
+    # ON delay - both already existed here, unused, before this. These are
+    # their OFF-state counterparts (gated to the Setup Tool's
+    # RelayModuleV2OffDelay device-type group).
+    ReadDelayOfTurnOffChannel = b'\xF0\x84'
+    ReadDelayOfTurnOffChannelResponse = b'\xF0\x85'
+    ModifyDelayOfTurnOffChannel = b'\xF0\x86'
+    ModifyDelayOfTurnOffChannelResponse = b'\xF0\x87'
+    ReadSafeguardTimeOfChannelOff = b'\xF0\x80'
+    ReadSafeguardTimeOfChannelOffResponse = b'\xF0\x81'
+    ModifySafeguardTimeOfChannelOff = b'\xF0\x82'
+    ModifySafeguardTimeOfChannelOffResponse = b'\xF0\x83'
+
+    # Stair-light auto-off (turns a channel back off a configured number of
+    # seconds after it was turned on) and the channel exclusion/interlock
+    # bitmap (hard-wired pairs 1/2, 3/4, ...); both live on the Setup
+    # Tool's "Stair light" tab and are gated to the same
+    # RelayModuleV2StairGroup device types. ReadStairLightEnable /
+    # ReadStairLightEnableResponse are the same wire values as
+    # QUERY_DLP_FROM_SETUP_TOOL_1 / its response above (Enum alias) - an
+    # unrelated floor-heating query on a different device family;
+    # ReadChannelExclusion / WriteChannelExclusion and their responses are
+    # the same values as ReadPanelPressTimes / WritePanelPressTimes above
+    # (Enum alias, see devices/panel/) - HDL reuses these opcode numbers
+    # per device type, not globally.
+    ReadStairLightEnable = b'\xE0\xE4'
+    ReadStairLightEnableResponse = b'\xE0\xE5'
+    WriteStairLightEnable = b'\xE0\xE6'
+    WriteStairLightEnableResponse = b'\xE0\xE7'
+    ReadStairLightRunTime = b'\xE0\xE8'
+    ReadStairLightRunTimeResponse = b'\xE0\xE9'
+    WriteStairLightRunTime = b'\xE0\xEA'
+    WriteStairLightRunTimeResponse = b'\xE0\xEB'
+    ReadChannelExclusion = b'\xE0\xE0'
+    ReadChannelExclusionResponse = b'\xE0\xE1'
+    WriteChannelExclusion = b'\xE0\xE2'
+    WriteChannelExclusionResponse = b'\xE0\xE3'
+
+    # Scene to recall after a power loss, scoped to the relay's own Area
+    # (HDL "Zone"): a has-default-scene flag and the scene number itself
+    # (0xFF = none).
+    ReadTypeOfZoneWhenPowerOn = b'\xF0\x51'
+    ReadTypeOfZoneWhenPowerOnResponse = b'\xF0\x52'
+    WriteTypeOfZoneWhenPowerOn = b'\xF0\x53'
+    WriteTypeOfZoneWhenPowerOnResponse = b'\xF0\x54'
+    ReadSceneNoOfEveryZoneWhenPowerOn = b'\xF0\x55'
+    ReadSceneNoOfEveryZoneWhenPowerOnResponse = b'\xF0\x56'
+    ModifySceneNoOfEveryZoneWhenPowerOn = b'\xF0\x57'
+    ModifySceneNoOfEveryZoneWhenPowerOnResponse = b'\xF0\x58'
+
     '''
     public enum OperationCode
     {
