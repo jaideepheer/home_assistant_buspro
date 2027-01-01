@@ -172,7 +172,19 @@ class _Control:
         # if telegram.target_address[1] == 100:
         #     print("==== {}".format(str(telegram)))
 
-        await self._buspro.network_interface.send_telegram(telegram)
+        # buspro.stop() tears this down (network_interface = None)
+        # independently of each entity's own poll-timer cancellation - HA
+        # gives no ordering guarantee between the two during shutdown/
+        # reload, so a periodic poll can still be in flight after the
+        # gateway itself is gone. Live-hit during an ordinary shutdown
+        # once a short (few-second) active-poll interval made the race
+        # window far more likely to be landed in than the old 1-hour
+        # default ever did; previously this raised an unhandled
+        # AttributeError on every such shutdown.
+        network_interface = self._buspro.network_interface
+        if network_interface is None:
+            return
+        await network_interface.send_telegram(telegram)
 
 
 class _GenericControl(_Control):
