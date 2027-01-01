@@ -196,12 +196,20 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
             build(STANDBY_RETURN_DELAY, 19)  # below the 20..150 range
         with self.assertRaises(ValueError):
             build(STANDBY_RETURN_DELAY, 151)
-        # Press times: 6 bytes read, 8 bytes written (two trailing zeros).
+        # Press times: 6 bytes read, 8 bytes written - NOT a straight pad
+        # (unlike every other block above). Two independent decompiled
+        # sources (EnviroPanel.cs, ColorDLP.cs) show the real write is
+        # [0, read[2], read[3], read[4], read[5], 1, 0, 0]: read bytes
+        # 0/1 are dropped, read bytes 2..5 shift one position earlier (to
+        # 1..4), byte 0 is a hardcoded flag, byte 5 is a hardcoded 1 - see
+        # build_write_payload's own comment for the full citation. Not
+        # live-verifiable on this installation (no TILE.48-family panel
+        # is deployed here).
         self.assertEqual(
-            build(LONG_PRESS, 0.3), [0, 0, 0, 0x07, 0x03, 0x03, 0, 0]
+            build(LONG_PRESS, 0.3), [0, 0x00, 0x07, 0x03, 0x03, 1, 0, 0]
         )
         self.assertEqual(
-            build(MIN_DIMMING_BRIGHTNESS, 100), [0, 0, 0x64, 0x07, 0, 0x03, 0, 0]
+            build(MIN_DIMMING_BRIGHTNESS, 100), [0, 0x64, 0x07, 0x00, 0x03, 1, 0, 0]
         )
         # Broadcast: 5 bytes read, first 4 written; unknown byte 3 preserved.
         self.assertEqual(build(BROADCAST_TEMPERATURE, False), [0x00, 0x02, 0xCA, 0x0A])
@@ -218,6 +226,24 @@ class PanelSettingsTest(unittest.IsolatedAsyncioTestCase):
         for mode in (0, 1, 2):
             self.assertEqual(build(indicator_mode_field(1), mode)[1], mode)
         self.assertEqual(build(indicator_mode_field(2), 1)[0], 2)
+
+    async def test_press_times_write_reflects_at_the_correct_read_position(self):
+        """write()'s optimistic update must read the new value back from
+        its real write-wire position (shifted by
+        _PRESS_TIMES_WRITE_SHIFT), not from the read-index position a
+        straight-pad block would use - otherwise s.value() would show
+        some other field's byte instead of the one just written."""
+        self._load()
+        result, _ = await self._write(
+            MIN_DIMMING_BRIGHTNESS,
+            42,
+            OperateCode.WritePanelPressTimesResponse,
+            [0xF8],
+        )
+        self.assertTrue(result)
+        self.assertEqual(self.settings.value(MIN_DIMMING_BRIGHTNESS), 42)
+        # Sibling field on the same block must be untouched.
+        self.assertEqual(self.settings.value(LONG_PRESS), 0.0)
 
     async def test_button_modes_match_capture(self):
         self._load()

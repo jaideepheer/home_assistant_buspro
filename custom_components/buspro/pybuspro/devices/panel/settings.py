@@ -33,6 +33,7 @@ from .fields import (
     MODE_TARGET_LIMITS,
     OFFSET,
     PERCENT,
+    PRESS_TIMES_BLOCK,
     RGB_MODES,
     SECOND_ACTION,
     SECOND_ACTION_FIRST_SLOT,
@@ -567,8 +568,34 @@ class PanelSettings(SettingsDevice):
             if not low <= value <= high:
                 raise ValueError(f"{value} is out of range {low}..{high}")
             data[index] = value
+        if block == PRESS_TIMES_BLOCK:
+            # NOT a straight pad of the 6 read bytes, unlike every other
+            # block here. Two independent decompiled sources
+            # (EnviroPanel.cs and ColorDLP.cs, byte-for-byte identical)
+            # show the real write is [0, read[2], read[3], read[4],
+            # read[5], 1, 0, 0]: read bytes 0/1 are dropped entirely,
+            # read bytes 2..5 shift one position earlier (to 1..4), byte
+            # 0 is a hardcoded flag (never round-tripped from the read),
+            # and byte 5 is a hardcoded 1 (not the real byte 5's value).
+            # MIN_DIMMING_BRIGHTNESS (read index 2) and LONG_PRESS (read
+            # index 4) therefore land at write positions 1 and 3, not at
+            # their own read index - the generic pad-and-truncate below
+            # would have put them one position too late, which is why a
+            # previous version of this code sent them to the wrong byte.
+            # Not live-verifiable on this installation: no TILE.48-family
+            # panel (the only catalog models with panel_settings set) is
+            # actually deployed here, so this has two independent
+            # decompiled-source citations but no live capture behind it,
+            # unlike almost everything else in this codebase.
+            return [0, data[2], data[3], data[4], data[5], 1, 0, 0]
         length = self._definitions[block].write_length
         return (data + [0] * length)[:length]
+
+    # PRESS_TIMES_BLOCK's write shifts read bytes 2..5 to write positions
+    # 1..4 (see build_write_payload's own comment for the full citation) -
+    # named here so write()'s optimistic-update slicing below and
+    # build_write_payload's own construction can't silently drift apart.
+    _PRESS_TIMES_WRITE_SHIFT = -1  # write_index = read_index + this
 
     async def _begin_write(self):
         """Send what the Setup Tool sends before every write."""
@@ -608,8 +635,17 @@ class PanelSettings(SettingsDevice):
                 # Reflect the change right away; the re-read triggered by the
                 # acknowledgement confirms it.
                 width = 3 if kind == COLOR else 1
+                # PRESS_TIMES_BLOCK's write payload is not at the same
+                # byte positions as the read block it came from (see
+                # build_write_payload's own comment) - read index must be
+                # shifted to find the written value's actual position.
+                write_index = (
+                    index + self._PRESS_TIMES_WRITE_SHIFT
+                    if block == PRESS_TIMES_BLOCK
+                    else index
+                )
                 self._blocks[block][index : index + width] = payload[
-                    index : index + width
+                    write_index : write_index + width
                 ]
                 self._remember_eco_delay()
                 self._on_optimistic_update()
